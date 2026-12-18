@@ -119,6 +119,70 @@ def render(rows, scale, size, bw=False):
     return img
 
 
+RED = (255, 0, 0)
+UPSTREAM = "414aa67"  # Bucky 1.5.1, the source of the menu icons
+
+# Notes, as white line art: a page with a folded corner and three lines.
+NOTES_ICON = [
+    ".........................",
+    ".........................",
+    ".....WWWWWWWWWWWW........",
+    ".....W..........WW.......",
+    ".....W..........W.W......",
+    ".....W..........W..W.....",
+    ".....W..........WWWWW....",
+    ".....W..............W....",
+    ".....W..WWWWWWWWW...W....",
+    ".....W..............W....",
+    ".....W..............W....",
+    ".....W..WWWWWWWWWW..W....",
+    ".....W..............W....",
+    ".....W..............W....",
+    ".....W..WWWWWWWWWW..W....",
+    ".....W..............W....",
+    ".....W..............W....",
+    ".....W..WWWWWW......W....",
+    ".....W..............W....",
+    ".....W..............W....",
+    ".....WWWWWWWWWWWWWWWW....",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+]
+
+
+def backed(rows, scale, size, bw=False):
+    """rows drawn at scale on a rounded red square (white on black-and-white watches)."""
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    r = max(2, size // 8)
+    fill = (255, 255, 255, 255) if bw else RED + (255,)
+    for y in range(size):
+        for x in range(size):
+            dx = max(r - x, x - (size - 1 - r), 0)
+            dy = max(r - y, y - (size - 1 - r), 0)
+            if dx * dx + dy * dy <= r * r:
+                img.putpixel((x, y), fill)
+    w, h = len(rows[0]) * scale, len(rows) * scale
+    img.alpha_composite(render(rows, scale, (w, h), bw=bw), ((size - w) // 2, size - h))
+    return img
+
+
+def inverted(path):
+    """An upstream icon with its colours flipped (black line art on white becomes white on black)."""
+    import io
+    import subprocess
+    data = subprocess.check_output(["git", "show", f"{UPSTREAM}:resources/{path}"])
+    img = Image.open(io.BytesIO(data)).convert("RGBA")
+    px = img.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b, a = px[x, y]
+            if a:
+                px[x, y] = (255 - r, 255 - g, 255 - b, a)
+    return img
+
+
 def main():
     out = "resources/images"
     for name, rows in FRAMES.items():
@@ -127,9 +191,20 @@ def main():
         render(rows, 4, (101, 122)).save(f"{out}/sprite_{name}_big.png")
         render(rows, 3, (67, 82), bw=True).save(f"{out}/sprite_{name}~bw.png")
     head = [r[2:20] for r in frame({})[1:16]]  # 18x15 head and shoulders
-    icon = render(head, 1, (25, 25))
-    icon.save(f"{out}/menu_icon.png")
-    render(head, 1, (25, 25), bw=True).save(f"{out}/menu_icon~bw.png")
+    # Launcher and store icons: her head on a red rounded square, so it shows on dark screens.
+    backed(head, 1, 25).save(f"{out}/menu_icon.png")
+    backed(head, 1, 25, bw=True).save(f"{out}/menu_icon~bw.png")
+    os.makedirs("store", exist_ok=True)
+    backed(head, 7, 144).save("store/icon-144.png")
+    backed(head, 2, 48).save("store/icon-48.png")
+    # Down-menu icons as white line art for Bedroq's dark lists: Bucky's three, inverted from
+    # the upstream originals, plus Notes.
+    for name in ("menu_alarms", "menu_timers", "menu_reminders"):
+        for suffix in ("", "~bw"):
+            inverted(f"images/{name}{suffix}.png").save(f"{out}/{name}{suffix}.png")
+    notes = render(NOTES_ICON, 1, (25, 25))
+    notes.save(f"{out}/menu_notes.png")
+    notes.save(f"{out}/menu_notes~bw.png")
     # Preview on the watch's red, at the big size.
     os.makedirs("docs", exist_ok=True)
     sheet = Image.new("RGBA", (4 * 121, 142), (255, 0, 0, 255))
