@@ -409,7 +409,8 @@ function indexAsk(text, requestId) {
   var n = nd ? indexkit.note(text) : null;
   if (n) {
     runAction({ name: nd.name, plugin: nd.uuid, action: 'create_note', args: destinations.noteArgs(nd, n.text),
-      working: 'Saving to ' + nd.name + '...', done: 'Note saved to ' + nd.name, detail: '"' + clip(n.text, 120) + '"' }, requestId);
+      working: 'Saving to ' + nd.name + '...', done: 'Note saved to ' + nd.name, detail: '"' + clip(n.text, 120) + '"',
+      note: n.text }, requestId);
     return true;
   }
   var r = enabled('reminders') ? indexkit.reminder(text) : null;
@@ -593,7 +594,9 @@ function runAction(entry, requestId) {
           (res && res.message ? ' (' + res.message + ')' : '') + ', ' + networkWords());
       }
       if (res && res.ok) {
-        result(requestId, 1, entry.done, entry.detail || '');
+        result(requestId, 1, res.text && hermes.isSelf({ uuid: entry.plugin }) ? res.text : entry.done, entry.detail || '');
+        // Bedroq: keep the note on the watch too (its Notes list).
+        if (entry.note) send({ NOTE_SAVED: clip(entry.note, 159) });
       } else {
         var why = explain({ name: entry.name }, res || {});
         result(requestId, 0, why[0], why[1]);

@@ -783,3 +783,21 @@ test('flip a coin is answered on the phone, never by an agent', async () => {
   assert.equal(last.RESULT_DETAIL, 'Flipped a coin.');
   assert.equal(last.COIN, last.RESULT_TEXT === 'Tails' ? 2 : 1);
 });
+
+test('Bedroq: a saved note is also kept on the watch (NOTE_SAVED)', async () => {
+  const calls = [];
+  const h = host(PLUGINS.concat([APPLE_NOTES], INDEX_PLUGINS), (a) => { calls.push(a); return Promise.resolve({ ok: true }); });
+  h.listeners.configmessage({ data: { type: 'set', notePlugin: APPLE_NOTES.uuid }, respond: () => {} });
+  h.listeners.appmessage({ payload: { TRANSCRIPT: 'note to self buy filters', REQ_ID: 70 } });
+  await tick();
+  assert.equal(calls[0].action, 'create_note');
+  assert.ok(h.sent.some((m) => m.NOTE_SAVED === 'Buy filters'), JSON.stringify(h.sent));
+});
+
+test('Bedroq: a note that fails to save is not kept on the watch', async () => {
+  const h = host(PLUGINS.concat([APPLE_NOTES], INDEX_PLUGINS), () => Promise.resolve({ ok: false, code: 'UNKNOWN', message: 'nope' }));
+  h.listeners.configmessage({ data: { type: 'set', notePlugin: APPLE_NOTES.uuid }, respond: () => {} });
+  h.listeners.appmessage({ payload: { TRANSCRIPT: 'note to self buy filters', REQ_ID: 71 } });
+  await tick();
+  assert.ok(!h.sent.some((m) => 'NOTE_SAVED' in m));
+});

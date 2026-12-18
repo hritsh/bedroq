@@ -54,7 +54,13 @@ void home_talk(void);
 // The phone has turned Quiet Time on: start listening.
 void home_quiet_ready(void);
 
-// The Down menu: Alarms, Timers and Reminders (menu.c).
+// Bedroq: notes saved from the watch, kept on it (notes.c).
+void notes_init(void);
+int notes_count(void);
+void notes_add(const char *text);
+void notes_list_push(void);
+
+// The Down menu: Alarms, Timers, Reminders and Notes (menu.c).
 void menu_window_push(void);
 // One list: timers, alarms or reminders (lists.c).
 void clock_list_push(ClockKind kind);
