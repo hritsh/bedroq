@@ -4,10 +4,10 @@
 static Window *s_window;
 static StatusBarLayer *s_status;
 static MenuLayer *s_menu;
-#define ROWS 5
+#define ROWS 6
 static GBitmap *s_icons[ROWS];
 
-static const char *const TITLES[ROWS] = { "Chats", "Alarms", "Timers", "Reminders", "Notes" };
+static const char *const TITLES[ROWS] = { "Chats", "Limits", "Alarms", "Timers", "Reminders", "Notes" };
 static const ClockKind KINDS[3] = { ClockKindAlarm, ClockKindTimer, ClockKindReminder };
 
 static uint16_t prv_rows(MenuLayer *menu, uint16_t section, void *ctx) {
@@ -21,13 +21,17 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, voi
     menu_cell_basic_draw(ctx, cell, TITLES[0], "Hermes threads", s_icons[0]);
     return;
   }
-  if (index->row == 4) {
+  if (index->row == 1) {
+    menu_cell_basic_draw(ctx, cell, TITLES[1], "Claude & Codex", s_icons[1]);
+    return;
+  }
+  if (index->row == 5) {
     count = notes_count();
     if (count) snprintf(subtitle, sizeof(subtitle), "%d saved", count);
     menu_cell_basic_draw(ctx, cell, TITLES[index->row], count ? subtitle : NULL, s_icons[index->row]);
     return;
   }
-  ClockKind kind = KINDS[index->row - 1];
+  ClockKind kind = KINDS[index->row - 2];
   for (int i = 0; i < clock_count(); i++) {
     if (clock_get(i)->kind == kind) count++;
   }
@@ -40,11 +44,15 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
     threads_list_push();
     return;
   }
-  if (index->row == 4) {
+  if (index->row == 1) {
+    limits_window_push();
+    return;
+  }
+  if (index->row == 5) {
     notes_list_push();
     return;
   }
-  clock_list_push(KINDS[index->row - 1]);
+  clock_list_push(KINDS[index->row - 2]);
 }
 
 static void prv_load(Window *window) {
@@ -52,10 +60,11 @@ static void prv_load(Window *window) {
   GRect bounds = layer_get_bounds(root);
   window_set_background_color(window, LIST_BG);
   s_icons[0] = gbitmap_create_with_resource(RESOURCE_ID_MENU_CHATS);
-  s_icons[1] = gbitmap_create_with_resource(RESOURCE_ID_MENU_ALARMS);
-  s_icons[2] = gbitmap_create_with_resource(RESOURCE_ID_MENU_TIMERS);
-  s_icons[3] = gbitmap_create_with_resource(RESOURCE_ID_MENU_REMINDERS);
-  s_icons[4] = gbitmap_create_with_resource(RESOURCE_ID_MENU_NOTES);
+  s_icons[1] = gbitmap_create_with_resource(RESOURCE_ID_MENU_LIMITS);
+  s_icons[2] = gbitmap_create_with_resource(RESOURCE_ID_MENU_ALARMS);
+  s_icons[3] = gbitmap_create_with_resource(RESOURCE_ID_MENU_TIMERS);
+  s_icons[4] = gbitmap_create_with_resource(RESOURCE_ID_MENU_REMINDERS);
+  s_icons[5] = gbitmap_create_with_resource(RESOURCE_ID_MENU_NOTES);
 
   s_status = status_bar_layer_create();
   status_bar_layer_set_colors(s_status, LIST_BG, LIST_FG);

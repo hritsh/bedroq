@@ -1060,6 +1060,10 @@ Pebble.addEventListener('appmessage', function (e) {
     hermes.listThreads(function (text) { send({ THREADS: text || '' }); });
     return;
   }
+  if (payload.LIMITS !== undefined) {
+    hermes.fetchLimits((payload.LIMITS | 0) === 2, function (text) { send({ LIMITS: text || '' }); });
+    return;
+  }
   if (payload.OPEN_THREAD !== undefined) {
     var openId = payload.REQ_ID | 0;
     hermes.openThread(payload.OPEN_THREAD | 0, function (ok, text) {

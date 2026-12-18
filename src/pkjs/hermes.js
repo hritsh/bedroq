@@ -229,7 +229,7 @@ function listThreads(done) {
     threadList = [];
     list.forEach(function (m) {
       if (!m.thread || threadList.length >= THREADS_SHOWN) return;
-      if (/^\s*(remind me|note|save|jot|todo|task|idea|link)\b/i.test(m.content || '')) return;
+      if (/^\s*(remind me|note|save|jot|todo|task|idea|link|limits-snapshot|sync-limits)\b/i.test(m.content || '')) return;
       threadList.push({ id: m.thread.id, title: titleOf(m.content), at: m.timestamp });
     });
     done(threadList.map(function (t) {
@@ -265,6 +265,81 @@ function openThread(index, done) {
   });
 }
 
+// ---------------------------------------------------------------- Limits
+
+function spanText(secs) {
+  if (!(secs > 0)) return 'now';
+  var mins = Math.ceil(secs / 60);
+  if (mins >= 1440) return Math.floor(mins / 1440) + 'd ' + Math.floor((mins % 1440) / 60) + 'h';
+  if (mins >= 60) {
+    var m = mins % 60;
+    return Math.floor(mins / 60) + 'h ' + (m < 10 ? '0' : '') + m + 'm';
+  }
+  return mins + 'm';
+}
+
+function providerColor(id) {
+  if (id === 'claude') return 'o';
+  if (id === 'codex') return 'c';
+  if (id === 'openrouter') return 'g';
+  return 'w';
+}
+
+function formatLimits(data, nowSec) {
+  var now = nowSec || Math.floor(Date.now() / 1000);
+  var providers = (data && Array.isArray(data.providers)) ? data.providers : [];
+  if (!providers.length) return '!No usage limits available.';
+  var lines = [];
+  providers.forEach(function (pr) {
+    var col = providerColor(pr.id);
+    lines.push('P\t' + col + '\t' + String(pr.name || pr.id || 'AI').slice(0, 18));
+    (pr.windows || []).forEach(function (w) {
+      var left = Math.max(0, Math.min(100, Math.round(Number(w.left) || 0)));
+      var pace = '-';
+      var rst = '';
+      if (w.resetsAt > 0) {
+        var secs = Math.max(0, w.resetsAt - now);
+        rst = spanText(secs);
+        if (w.dur > 0) pace = String(Math.max(0, Math.min(100, Math.round((secs / w.dur) * 100))));
+      }
+      lines.push('W\t' + col + '\t' + String(w.kind || '').slice(0, 14) + '\t' + left + '\t' + pace + '\t' + rst);
+    });
+  });
+  var ageMin = data && data.at ? Math.max(0, Math.floor((now - data.at) / 60)) : 0;
+  var age = ageMin < 1 ? 'just now' : (ageMin < 60 ? ageMin + 'm ago' : Math.floor(ageMin / 60) + 'h ago');
+  lines.push('A\t' + age + ' · Select: refresh');
+  return lines.join('\n');
+}
+
+// Pull the Air's live limits snapshot message from Discord (~150ms, no AI).
+// refresh=true triggers the Air to sync fresh quotas first, then reads the updated snapshot.
+function fetchLimits(refresh, done) {
+  if (!enabled() || !secrets.watchChannel || !secrets.limitsMsgId) {
+    done('!Limits need limits-msg-id. Rebuild Bedroq.');
+    return;
+  }
+  function pull() {
+    get('/channels/' + secrets.watchChannel + '/messages/' + secrets.limitsMsgId, function (status, msg) {
+      if (status !== 200 || !msg || !msg.content) {
+        done('!Could not load limits (' + status + ').');
+        return;
+      }
+      try {
+        var raw = String(msg.content).replace(/^limits-snapshot\s*/i, '').trim();
+        done(formatLimits(JSON.parse(raw)));
+      } catch (e) {
+        done('!Limits snapshot unreadable.');
+      }
+    });
+  }
+  if (refresh && Pebble.invokeAction) {
+    Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: 'sync-limits' } })
+      .then(function () { setTimeout(pull, 2000); }, function () { pull(); });
+  } else {
+    pull();
+  }
+}
+
 // Send whatever the plugin queued while the phone was offline.
 function flushQueue(log) {
   if (!Pebble.invokeAction) return;
@@ -274,4 +349,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { approvalNote: approvalNote, progressStep: progressStep, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { approvalNote: approvalNote, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

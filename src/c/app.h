@@ -72,10 +72,14 @@ void chat_window_open_thread(int index, const char *title);
 void chat_handle_history(int32_t request_id, const char *text);
 bool comm_open_thread(int index, int32_t request_id);
 bool comm_request_threads(void);
+bool comm_request_limits(bool refresh);
 // Chats (threads.c).
 void threads_list_push(void);
 void threads_refresh(void);
 void threads_set(const char *text);
+// Limits (limits.c).
+void limits_window_push(void);
+void limits_set(const char *text);
 void chat_dictation_done(DictationSessionStatus status, char *transcription);
 bool home_dictate_for_chat(void);
 

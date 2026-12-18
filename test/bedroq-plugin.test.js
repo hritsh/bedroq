@@ -124,3 +124,22 @@ test('progressStep maps Hermes tool steps to friendly labels and ignores real re
   assert.equal(hermes.progressStep('⏰ Stretch'), null);
   assert.equal(hermes.progressStep('☀️ Sunny and 28°C'), null);
 });
+
+test('formatLimits computes remaining pct, even-pace tick, and reset countdowns', () => {
+  const hermes = require('../src/pkjs/hermes');
+  const now = 1797592800;
+  const text = hermes.formatLimits({
+    at: now - 120,
+    providers: [
+      { id: 'claude', name: 'Claude', windows: [{ kind: '5h', left: 51, resetsAt: now + 10800, dur: 18000 }] },
+      { id: 'codex', name: 'Codex', windows: [{ kind: '7d', left: 39, resetsAt: now + 382550, dur: 604800 }] },
+    ],
+  }, now);
+  assert.equal(text, [
+    'P\to\tClaude',
+    'W\to\t5h\t51\t60\t3h 00m',
+    'P\tc\tCodex',
+    'W\tc\t7d\t39\t63\t4d 10h',
+    'A\t2m ago · Select: refresh',
+  ].join('\n'));
+});

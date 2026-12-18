@@ -22,7 +22,7 @@ src = open("src/plugin/index.template.js").read()
 assert "__WEBHOOK_URL__" in src
 with open("src/plugin/index.js", "w") as f:
     f.write(src.replace("__WEBHOOK_URL__", read("webhook")))
-secrets = {"readToken": read("readbot-token"), "hermesBotId": read("hermes-bot-id")}
+secrets = {"readToken": read("readbot-token"), "hermesBotId": read("hermes-bot-id"), "limitsMsgId": read("limits-msg-id")}
 # Chats lists the threads in the webhook's channel; ask Discord which channel that is.
 secrets["watchChannel"] = read("watch-channel")
 if not secrets["watchChannel"] and read("webhook"):

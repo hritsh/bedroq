@@ -95,6 +95,13 @@ bool comm_request_threads(void) {
   return app_message_outbox_send() == APP_MSG_OK;
 }
 
+bool comm_request_limits(bool refresh) {
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
+  dict_write_int8(iter, MESSAGE_KEY_LIMITS, refresh ? 2 : 1);
+  return app_message_outbox_send() == APP_MSG_OK;
+}
+
 bool comm_open_thread(int index, int32_t request_id) {
   DictionaryIterator *iter;
   if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
@@ -268,6 +275,8 @@ static void prv_inbox(DictionaryIterator *iter, void *ctx) {
 
   Tuple *threads = dict_find(iter, MESSAGE_KEY_THREADS);
   if (threads && threads->type == TUPLE_CSTRING) threads_set(threads->value->cstring);
+  Tuple *limits = dict_find(iter, MESSAGE_KEY_LIMITS);
+  if (limits && limits->type == TUPLE_CSTRING) limits_set(limits->value->cstring);
   if (!dict_find(iter, MESSAGE_KEY_REQ_ID)) return;
   int32_t request_id = prv_int(iter, MESSAGE_KEY_REQ_ID, -1);
   Tuple *chat = dict_find(iter, MESSAGE_KEY_CHAT);

@@ -3,7 +3,7 @@
   "description": "A plugin-powered voice assistant for Pebble: talk to set timers and alarms, ask the weather, send texts, or hand off to Claude, Muse, Grok or ChatGPT.",
   "author": "hritsh",
   "license": "MIT",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "homepage": "https://github.com/hritsh/bedroq#readme",
   "repository": {
     "type": "git",
@@ -71,7 +71,8 @@
       "CHAT",
       "FOLLOWUP",
       "THREADS",
-      "OPEN_THREAD"
+      "OPEN_THREAD",
+      "LIMITS"
     ],
     "resources": {
       "media": [
@@ -205,6 +206,11 @@
           "type": "bitmap",
           "name": "MENU_CHATS",
           "file": "images/menu_chats.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "MENU_LIMITS",
+          "file": "images/menu_limits.png"
         },
         {
           "type": "bitmap",
