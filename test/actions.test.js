@@ -6,7 +6,7 @@ const { match, FIND_MY_PHONE } = require('../src/pkjs/actions.js');
 const id = (t) => (match(t) || {}).id || null;
 
 test('ways of asking to find the phone', () => {
-  for (const t of ['Find my phone.', "Where's my phone?", 'I lost my phone', 'Bucky, find my phone',
+  for (const t of ['Find my phone.', "Where's my phone?", 'I lost my phone', 'Bedroq, find my phone',
     "I can't find my phone", 'make my phone ring', 'ring my phone', 'Find my phone please']) {
     assert.equal(id(t), 'ring_phone', t);
   }

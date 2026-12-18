@@ -122,9 +122,9 @@ test('the watch list becomes timeline pins, and old ones come down', () => {
   Pebble.insertTimelinePin = (p) => inserted.push(p.id);
   Pebble.deleteTimelinePin = (id) => deleted.push(id);
   h.listeners.appmessage({ payload: { PINS: '1\t1763481600\t600\tpasta\n' } });
-  assert.deepEqual(inserted, ['bucky-timer-1763481600']);
+  assert.deepEqual(inserted, ['bedroq-timer-1763481600']);
   h.listeners.appmessage({ payload: { PINS: '' } });
-  assert.deepEqual(deleted, ['bucky-timer-1763481600']);
+  assert.deepEqual(deleted, ['bedroq-timer-1763481600']);
 });
 
 test('example prompts: defaults, edits from settings, sent to the watch', () => {
@@ -260,7 +260,7 @@ test('a text waits on the watch for Select, then goes to the chat plugin with th
   assert.equal(calls[0].action, 'send_message');
   assert.equal(calls[0].args.recipient, 'Sam');
   assert.equal(calls[0].args.text, "I'm going to be late");
-  assert.match(calls[0].args.operation_id, /^bucky-/);
+  assert.match(calls[0].args.operation_id, /^bedroq-/);
   assert.equal(h.sent.pop().RESULT_TEXT, 'Sent to Sam');
 });
 

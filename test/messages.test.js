@@ -47,7 +47,7 @@ test('providers: Beeper first, then Chat; params read from the schema', () => {
 test('explainKnown turns Google Messages plugin errors into watch text', () => {
   const m = require('../src/pkjs/messages');
   assert.deepEqual(m.explainKnown('More than one chat matches: Alex Smith, Alex Jones. Say the full name.'),
-    ['Which chat?', "More than one matches: Alex Smith, Alex Jones. Say the full name, or add an alias in Bucky's settings."]);
+    ['Which chat?', "More than one matches: Alex Smith, Alex Jones. Say the full name, or add an alias in Bedroq's settings."]);
   assert.equal(m.explainKnown('Not sure it sent. Check the chat on your phone before sending again.')[0], 'Not sure it sent');
   assert.equal(m.explainKnown("Couldn't reach the bridge, so it wasn't sent. Check the address.")[0], 'Bridge unreachable');
   assert.equal(m.explainKnown("The bridge didn't accept the token. Copy BRIDGE_TOKEN.")[0], 'Wrong bridge token');

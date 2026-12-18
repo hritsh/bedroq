@@ -182,8 +182,8 @@ test('brand agent aliases add spoken names for an agent', () => {
 });
 
 test('the wake word is dropped from the start', () => {
-  assert.deepEqual(parse('hey bucky set a timer for 5 minutes', NOW), { kind: 'timer', seconds: 300, label: '' });
-  assert.deepEqual(parse('Bucky, pasta timer for 12 minutes', NOW), parse('pasta timer for 12 minutes', NOW));
+  assert.deepEqual(parse('hey bedroq set a timer for 5 minutes', NOW), { kind: 'timer', seconds: 300, label: '' });
+  assert.deepEqual(parse('Bedroq, pasta timer for 12 minutes', NOW), parse('pasta timer for 12 minutes', NOW));
 });
 
 test('reminder lists and cancels; setting one is not parsed here', () => {

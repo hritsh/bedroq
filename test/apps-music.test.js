@@ -9,7 +9,7 @@ const LIST = [
   { uuid: 'wf', name: 'Weather Face', type: 'watchface' },
   { uuid: 'we', name: 'Weather', type: 'watchapp' },
   { uuid: 's', name: 'Stopwatch', type: 'watchapp' },
-  { uuid: apps.SELF, name: 'Bucky', type: 'watchapp' },
+  { uuid: apps.SELF, name: 'Bedroq', type: 'watchapp' },
 ];
 
 test('launch phrases', () => {
@@ -25,7 +25,7 @@ test('picking the app', () => {
   assert.equal(apps.pick(LIST, 'work out').uuid, 'w');
   assert.equal(apps.pick(LIST, 'weather').uuid, 'we');
   assert.equal(apps.pick(LIST, 'stop watch').uuid, 's');
-  assert.equal(apps.pick(LIST, 'bucky'), null);
+  assert.equal(apps.pick(LIST, 'bedroq'), null);
   assert.equal(apps.pick(LIST, 'garage door'), null);
 });
 

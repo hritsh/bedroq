@@ -3,14 +3,14 @@
 // in src/pkjs/brand.js and package.json. A rebrand only touches those.
 #pragma once
 
-#define BRAND_NAME "Bucky"
+#define BRAND_NAME "Bedroq"
 
 // Home, reply and ringing screens.
-#define THEME_BG PBL_IF_COLOR_ELSE(GColorMidnightGreen, GColorWhite)
-#define THEME_FG PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack)
-#define THEME_ACCENT PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorBlack)
-// Lists are light, like the system's, with the accent on the selected row.
-#define LIST_BG GColorWhite
-#define LIST_FG GColorBlack
-#define LIST_HIGHLIGHT PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorBlack)
-#define LIST_HIGHLIGHT_FG PBL_IF_COLOR_ELSE(GColorBlack, GColorWhite)
+#define THEME_BG PBL_IF_COLOR_ELSE(GColorBlack, GColorBlack)
+#define THEME_FG GColorWhite
+#define THEME_ACCENT PBL_IF_COLOR_ELSE(GColorRed, GColorWhite)
+// Lists are dark too, with red on the selected row.
+#define LIST_BG GColorBlack
+#define LIST_FG GColorWhite
+#define LIST_HIGHLIGHT PBL_IF_COLOR_ELSE(GColorRed, GColorWhite)
+#define LIST_HIGHLIGHT_FG PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack)

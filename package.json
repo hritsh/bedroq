@@ -1,16 +1,16 @@
 {
-  "name": "bucky",
+  "name": "bedroq",
   "description": "A plugin-powered voice assistant for Pebble: talk to set timers and alarms, ask the weather, send texts, or hand off to Claude, Muse, Grok or ChatGPT.",
-  "author": "Blacklava2002",
+  "author": "hritsh",
   "license": "MIT",
-  "version": "1.5.1",
-  "homepage": "https://github.com/blacklava2002/Bucky#readme",
+  "version": "0.1.0",
+  "homepage": "https://github.com/hritsh/bedroq#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/blacklava2002/Bucky.git"
+    "url": "git+https://github.com/hritsh/bedroq.git"
   },
   "bugs": {
-    "url": "https://github.com/blacklava2002/Bucky/issues"
+    "url": "https://github.com/hritsh/bedroq/issues"
   },
   "keywords": [
     "pebble-app"
@@ -21,8 +21,8 @@
     "test": "node --test test/*.test.js"
   },
   "pebble": {
-    "displayName": "Bucky",
-    "uuid": "7f05c316-11a1-4eb6-b3bf-29f630ac7ff7",
+    "displayName": "Bedroq",
+    "uuid": "b3f366ec-4a7e-4fca-b5cd-6a3d98dc52e1",
     "sdkVersion": "3",
     "projectType": "native",
     "enableMultiJS": true,
