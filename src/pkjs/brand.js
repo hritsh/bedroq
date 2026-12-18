@@ -17,5 +17,5 @@ module.exports = {
   agentAliases: {},
   // The watch's own colours (THEME_BG and THEME_FG in brand.h) as GColor8 argb bytes,
   // for the settings page's preview.
-  colors: { bg: 192, clock: 240 }
+  colors: { bg: 240, clock: 192 }
 };
