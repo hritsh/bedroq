@@ -18,6 +18,7 @@ var quietMod = require('./quiet');
 var transcripts = require('./transcripts');
 var sources = require('./sources');
 var coin = require('./coin');
+var hermes = require('./hermes'); // Bedroq: Hermes replies and the offline queue
 
 var AGENT_ACTION = 'send_to_agent';
 // "Isn't available" comes back before the plugin takes the message, so trying again can't
@@ -25,6 +26,7 @@ var AGENT_ACTION = 'send_to_agent';
 var AGENT_RETRY = { tries: 2, delaysMs: [3000, 10000] };
 // Store plugins from github.com/coredevices/pebble-apps, in the order we prefer them.
 var KNOWN_AGENTS = [
+  { uuid: brand.uuid, name: 'Hermes' }, // Bedroq's bundled plugin, first
   { uuid: '0d33014e-5d56-42ea-9665-3ebf182b4cfb', name: 'Claude' },
   { uuid: 'b8346592-cd59-4b83-9185-87d94e0734b0', name: 'Muse' },
   { uuid: '80ee6780-856f-411f-954b-4553ba7f2af8', name: 'Grok Bot' },
@@ -105,7 +107,7 @@ function listAgents() {
       var actions = plugin.actions || [];
       for (var i = 0; i < actions.length; i++) {
         if (actions[i].name === AGENT_ACTION) {
-          found.push({ uuid: plugin.uuid, name: plugin.name || 'Agent' });
+          found.push({ uuid: plugin.uuid, name: hermes.isSelf(plugin) ? 'Hermes' : (plugin.name || 'Agent') });
           return;
         }
       }
@@ -556,7 +558,10 @@ function attemptAgent(agent, message, requestId, retries) {
       finished = true;
       noteTry(res);
       if (res && res.ok) {
-        result(requestId, 1, 'Sent to ' + agent.name, '"' + message + '"');
+        result(requestId, 1, hermes.isSelf(agent) && res.text ? res.text : 'Sent to ' + agent.name, '"' + message + '"');
+        if (hermes.isSelf(agent)) {
+          hermes.awaitReply(res, message, function (headline, body) { reply(requestId, headline, body); }, log);
+        }
       } else if (res && res.code === 'PLUGIN_UNAVAILABLE' && retries < AGENT_RETRY.tries) {
         result(requestId, 2, 'Retrying ' + agent.name + ' (' + (retries + 1) + ' of ' + AGENT_RETRY.tries + ')...', res.message || '');
         var delays = AGENT_RETRY.delaysMs || [];
@@ -1001,6 +1006,7 @@ Pebble.addEventListener('ready', function () {
   quiet.stop();
   pushSettings();
   refreshChatNames(false);
+  hermes.flushQueue(log);
 });
 
 Pebble.addEventListener('appmessage', function (e) {

@@ -1,0 +1,111 @@
+// Bedroq + Hermes: the bundled plugin (src/plugin) posts to Discord #watch; this module waits for
+// Hermes's answer in that post's thread and shows it on the reply screen, and sends any posts
+// queued while offline when Bedroq opens.
+//
+// Replies are read with a separate, read-only Discord bot (View Channel + Read Message History
+// on #watch only). Its token comes from secrets.js, which build.sh writes from
+// ~/.config/hermes-watch/readbot-token. secrets.js is gitignored; never commit it.
+
+var brand = require('./brand');
+var secrets = {};
+try { secrets = require('./secrets'); } catch (e) {}
+
+var API = 'https://discord.com/api/v10';
+var POLL_MS = 2500;
+var GIVE_UP_MS = 150000; // Hermes runs that take longer are read in Discord
+var SETTLE_MS = 5000; // Hermes may split a long answer; wait this long after the last part
+var LAST_KEY = 'bedroq.lastPost';
+var HISTORY_KEY = 'bedroq.replies';
+var HISTORY_MAX = 20;
+
+function enabled() {
+  return !!(secrets.readToken && secrets.hermesBotId);
+}
+
+function isSelf(agent) {
+  return !!agent && agent.uuid === brand.uuid;
+}
+
+function get(path, done) {
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', API + path);
+  xhr.setRequestHeader('Authorization', 'Bot ' + secrets.readToken);
+  xhr.timeout = 10000;
+  xhr.onload = function () {
+    var body = null;
+    try { body = JSON.parse(xhr.responseText); } catch (e) {}
+    done(xhr.status, body);
+  };
+  xhr.onerror = xhr.ontimeout = function () { done(0, null); };
+  xhr.send();
+}
+
+// The Discord message id of the post that just went out: from the plugin's answer, or the
+// plugin's note in the shared localStorage.
+function postedId(res) {
+  try {
+    if (res && res.semanticResult) {
+      var s = JSON.parse(res.semanticResult);
+      if (s && s.messageId) return s.messageId;
+    }
+  } catch (e) {}
+  try {
+    var last = JSON.parse(localStorage.getItem(LAST_KEY) || 'null');
+    if (last && last.id && Date.now() - last.at < 20000) return last.id;
+  } catch (e) {}
+  return null;
+}
+
+function remember(question, answer) {
+  var list = [];
+  try { list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) {}
+  list.unshift({ q: question, a: answer, at: Date.now() });
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_MAX)));
+}
+
+// Discord threads started from a message share its id. Poll the thread until Hermes has answered
+// and gone quiet, then call show(headline, body).
+function awaitReply(res, question, show, log) {
+  if (!enabled()) return;
+  var id = postedId(res);
+  if (!id) return;
+  var started = Date.now();
+  var parts = {}, lastNew = 0;
+  function tick() {
+    get('/channels/' + id + '/messages?limit=20', function (status, list) {
+      if (status === 200 && list && list.length) {
+        list.forEach(function (m) {
+          if (m.author && m.author.id === secrets.hermesBotId && m.content && !parts[m.id]) {
+            parts[m.id] = { at: Date.parse(m.timestamp), text: m.content };
+            lastNew = Date.now();
+          }
+        });
+      }
+      var ids = Object.keys(parts);
+      if (ids.length && Date.now() - lastNew >= SETTLE_MS) {
+        ids.sort(function (x, y) { return parts[x].at - parts[y].at; });
+        var body = ids.map(function (k) { return parts[k].text; }).join('\n\n');
+        remember(question, body);
+        show('Hermes', body);
+        return;
+      }
+      if (Date.now() - started > GIVE_UP_MS) {
+        if (log) log('Hermes reply: none after ' + Math.round(GIVE_UP_MS / 1000) + 's (status ' + status + ')');
+        return;
+      }
+      setTimeout(tick, POLL_MS);
+    });
+  }
+  setTimeout(tick, POLL_MS);
+}
+
+// Send whatever the plugin queued while the phone was offline.
+function flushQueue(log) {
+  if (!Pebble.invokeAction) return;
+  if (!(parseInt(localStorage.getItem('bedroq.queued') || '0', 10) > 0)) return;
+  Pebble.invokeAction({ plugin: brand.uuid, action: 'flush_queue', args: {} }).then(function (res) {
+    if (res && res.ok && res.text && log) log('Hermes queue: ' + res.text);
+  }, function () {});
+}
+
+module.exports = { enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

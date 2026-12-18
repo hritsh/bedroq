@@ -9,6 +9,7 @@
 
 var intent = require('./intent');
 var sources = require('./sources');
+var brand = require('./brand');
 
 var INDEX_NOTES = '00000000-0000-0000-0002-000000000003';
 var INDEX_REMINDERS = '00000000-0000-0000-0002-000000000004';
@@ -31,7 +32,7 @@ function list(plugins, action, indexUuid) {
     var names = params(a);
     found.push({
       uuid: plugin.uuid,
-      name: plugin.name || 'Plugin',
+      name: plugin.uuid === brand.uuid ? 'Hermes' : (plugin.name || 'Plugin'), // Bedroq's own plugin
       // Index's own words-in tools, or the store plugins' title/due_iso contract.
       words: names.indexOf('message') >= 0 || names.indexOf('date_time_human') >= 0,
       lists: !!actionOf(plugin, 'create_list_item'),

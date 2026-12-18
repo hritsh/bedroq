@@ -279,7 +279,106 @@
       {
         "name": "LaunchApps",
         "reason": "To open that app for you"
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "discord.com"
+          ]
+        },
+        "reason": "To send your notes, reminders and requests to Hermes, and read its replies, through your private Discord channel",
+        "required": true
       }
-    ]
+    ],
+    "plugin": {
+      "description": "Sends notes, reminders and requests from the watch to the user's own Hermes agent through their private Discord channel, queuing them while the phone is offline.",
+      "script": "src/plugin/index.js",
+      "actions": [
+        {
+          "name": "send_to_agent",
+          "description": "Send the user's request to their Hermes agent. Use for questions and tasks for Hermes.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The user's request, in their words."
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        },
+        {
+          "name": "create_note",
+          "description": "Save a note to the user's Obsidian inbox.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The note, in the user's words."
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        },
+        {
+          "name": "create_reminder",
+          "description": "Add a reminder to the user's reminders list. With a due time, Hermes also pings them on Discord at that time.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What to be reminded about."
+              },
+              "due_iso": {
+                "type": "string",
+                "description": "When, as ISO 8601 local time with offset, e.g. 2026-11-19T09:00:00+04:00."
+              },
+              "timezone": {
+                "type": "string",
+                "description": "IANA timezone name, e.g. Asia/Dubai."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        },
+        {
+          "name": "flush_queue",
+          "description": "Internal use by the Bedroq watchapp: sends posts queued while the phone was offline. Not for general use.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        }
+      ]
+    }
   }
 }
