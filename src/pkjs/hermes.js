@@ -58,6 +58,14 @@ function postedId(res) {
   return null;
 }
 
+// Hermes's "needs your OK" prompt is long and its buttons only work in Discord: boil it down.
+function approvalNote(text) {
+  if (!/needs your OK|Requested command/i.test(text || '')) return null;
+  var m = /```[a-z]*\n?([\s\S]*?)```/.exec(text);
+  var cmd = m ? m[1].replace(/^execute_code <<'?PY'?\n?|\nPY\s*$/g, '').trim() : '';
+  return 'Needs your OK in Discord to run' + (cmd ? ':\n' + cmd.slice(0, 160) : ' a command.');
+}
+
 function remember(question, answer) {
   var list = [];
   try { list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) {}
@@ -90,6 +98,14 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
         });
       }
       var ids = Object.keys(parts);
+      var asking = null;
+      ids.forEach(function (k) { asking = asking || approvalNote(parts[k].text); });
+      if (asking) {
+        // It won't go on until you answer in Discord; say so now rather than wait it out.
+        remember(question, asking);
+        show('Hermes', asking);
+        return;
+      }
       if (ids.length && Date.now() - lastNew >= SETTLE_MS) {
         ids.sort(function (x, y) { return parts[x].at - parts[y].at; });
         var body = ids.map(function (k) { return parts[k].text; }).join('\n\n');
@@ -177,7 +193,8 @@ function openThread(index, done) {
     list.slice().reverse().forEach(function (m) {
       if (!m.content || (m.type !== 0 && m.type !== 19)) return;
       var mine = !(m.author && m.author.id === secrets.hermesBotId);
-      lines.push((mine ? '>' : '<') + String(m.content).replace(/\x1f/g, ' ').slice(0, 400));
+      var shown = mine ? m.content : (approvalNote(m.content) || m.content);
+      lines.push((mine ? '>' : '<') + String(shown).replace(/\x1f/g, ' ').slice(0, 400));
     });
     lines.unshift('>' + t.title.slice(0, 400));
     var out = [], used = 0;
@@ -199,4 +216,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { approvalNote: approvalNote, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
