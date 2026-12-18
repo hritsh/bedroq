@@ -9,6 +9,7 @@
 // Settings the phone pushes; kept on the watch so a cold launch shows them.
 const char *settings_agent_name(void);
 bool settings_confirm(void);
+bool settings_toggle_confirm(void);
 bool settings_quick_talk(void);
 // Turn Quiet Time on while listening (the phone does the switching).
 bool settings_quiet_listen(void);
@@ -81,6 +82,7 @@ void threads_set(const char *text);
 void limits_window_push(void);
 void limits_set(const char *text);
 void chat_dictation_done(DictationSessionStatus status, char *transcription);
+void chat_send_followup(const char *text);
 bool home_dictate_for_chat(void);
 
 // Bedroq: notes saved from the watch, kept on it (notes.c).
@@ -109,6 +111,7 @@ void reply_window_push_confirm(const char *headline, const char *body, int32_t r
 // The same again for what you just said: Select calls home_send_text, Back home_transcript_dropped.
 // Both check screens send by themselves after settings_auto_send() seconds unless a button is pressed.
 void reply_window_push_transcript(const char *text);
+void reply_window_push_followup(const char *text);
 
 // "Did you mean..." (suggest.c): Up the alarm, Down the reminder, Select listens again.
 void suggest_window_push(const char *headline, const char *label, const char *choices);

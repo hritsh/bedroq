@@ -20,7 +20,7 @@ static TextLayer *s_body;
 static Layer *s_paper;
 static char s_headline_text[HEADLINE_LEN];
 static char s_body_text[BODY_LEN];
-typedef enum { CheckNone = 0, CheckMessage, CheckTranscript } Check;
+typedef enum { CheckNone = 0, CheckMessage, CheckTranscript, CheckFollowup } Check;
 static Check s_check;
 static int32_t s_confirm_id;
 static char s_said[BODY_LEN - 80];
@@ -95,6 +95,7 @@ static void prv_do_send(void) {
   window_stack_remove(s_window, true);
   if (check == CheckMessage) home_confirm_send(id);
   else if (check == CheckTranscript) home_send_text(said);
+  else if (check == CheckFollowup) chat_send_followup(said);
 }
 
 static void prv_count(void *ctx) {
@@ -320,4 +321,8 @@ void reply_window_push_confirm(const char *headline, const char *body, int32_t r
 
 void reply_window_push_transcript(const char *text) {
   prv_push(CheckTranscript, "Send this?", text);
+}
+
+void reply_window_push_followup(const char *text) {
+  prv_push(CheckFollowup, "Send this?", text);
 }

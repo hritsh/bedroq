@@ -66,6 +66,16 @@ function approvalNote(text) {
   return 'Needs your OK in Discord to run' + (cmd ? ':\n' + cmd.slice(0, 160) : ' a command.');
 }
 
+// Hermes occasionally posts system notices (like auto-updated plugins) into the active thread
+// before the real turn finishes; ignore them so they never hijack the reply or pollute Chats.
+function isNotice(text) {
+  var raw = String(text || '').trim();
+  if (!raw) return true;
+  if (/^✓\s*Plugins updated automatically\b/i.test(raw)) return true;
+  if (/^⏳\s*(?:Still )?[Ww]orking\b/.test(raw)) return true;
+  return false;
+}
+
 // Hermes posts live tool-progress updates into the thread as one message it edits in place
 // (e.g. "📚 Reading skill use-spark\n💻 terminal\n```\nspark emails --page-size 5\n```").
 // Returns a short, friendly plain-ASCII label for the watch, or null for a normal reply.
@@ -135,6 +145,7 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
       if (status === 200 && list && list.length) {
         list.slice().reverse().forEach(function (m) {
           if (!(m.author && m.author.id === secrets.hermesBotId && m.content)) return;
+          if (isNotice(m.content)) return;
           var step = progressStep(m.content);
           if (step) {
             latestStep = step;
@@ -250,7 +261,7 @@ function openThread(index, done) {
     list.slice().reverse().forEach(function (m) {
       if (!m.content || (m.type !== 0 && m.type !== 19)) return;
       var mine = !(m.author && m.author.id === secrets.hermesBotId);
-      if (!mine && progressStep(m.content)) return;
+      if (!mine && (isNotice(m.content) || progressStep(m.content))) return;
       var shown = mine ? m.content : (approvalNote(m.content) || m.content);
       lines.push((mine ? '>' : '<') + String(shown).replace(/\x1f/g, ' ').slice(0, 400));
     });
@@ -349,4 +360,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { approvalNote: approvalNote, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { approvalNote: approvalNote, isNotice: isNotice, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

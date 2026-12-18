@@ -1083,6 +1083,11 @@ Pebble.addEventListener('appmessage', function (e) {
       function (step) { send({ REQ_ID: followId, CHAT: 4, RESULT_TEXT: clip(step, 60) }); });
     return;
   }
+  if (payload.CONFIRM !== undefined) {
+    save(STORE.confirm, !!(payload.CONFIRM | 0));
+    pushToConfigPage();
+    return;
+  }
   if (payload.CONFIRM_SEND !== undefined) {
     confirmMessage(payload.CONFIRM_SEND | 0);
     return;

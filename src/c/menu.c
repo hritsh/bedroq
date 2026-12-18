@@ -4,10 +4,10 @@
 static Window *s_window;
 static StatusBarLayer *s_status;
 static MenuLayer *s_menu;
-#define ROWS 6
-static GBitmap *s_icons[ROWS];
+#define ROWS 7
+static GBitmap *s_icons[6];
 
-static const char *const TITLES[ROWS] = { "Chats", "Limits", "Alarms", "Timers", "Reminders", "Notes" };
+static const char *const TITLES[ROWS] = { "Chats", "Limits", "Alarms", "Timers", "Reminders", "Notes", "Confirm voice" };
 static const ClockKind KINDS[3] = { ClockKindAlarm, ClockKindTimer, ClockKindReminder };
 
 static uint16_t prv_rows(MenuLayer *menu, uint16_t section, void *ctx) {
@@ -23,6 +23,10 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, voi
   }
   if (index->row == 1) {
     menu_cell_basic_draw(ctx, cell, TITLES[1], "Claude & Codex", s_icons[1]);
+    return;
+  }
+  if (index->row == 6) {
+    menu_cell_basic_draw(ctx, cell, TITLES[6], settings_confirm() ? "On (ask first)" : "Off", NULL);
     return;
   }
   if (index->row == 5) {
@@ -46,6 +50,11 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
   }
   if (index->row == 1) {
     limits_window_push();
+    return;
+  }
+  if (index->row == 6) {
+    settings_toggle_confirm();
+    menu_layer_reload_data(menu);
     return;
   }
   if (index->row == 5) {
@@ -91,7 +100,7 @@ static void prv_appear(Window *window) {
 static void prv_unload(Window *window) {
   menu_layer_destroy(s_menu);
   status_bar_layer_destroy(s_status);
-  for (int i = 0; i < ROWS; i++) {
+  for (int i = 0; i < 6; i++) {
     gbitmap_destroy(s_icons[i]);
     s_icons[i] = NULL;
   }

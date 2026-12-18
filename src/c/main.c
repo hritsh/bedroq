@@ -28,6 +28,17 @@ bool settings_confirm(void) {
   return s_confirm;
 }
 
+bool settings_toggle_confirm(void) {
+  s_confirm = !s_confirm;
+  persist_write_bool(PERSIST_KEY_CONFIRM, s_confirm);
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) == APP_MSG_OK) {
+    dict_write_int8(iter, MESSAGE_KEY_CONFIRM, s_confirm ? 1 : 0);
+    app_message_outbox_send();
+  }
+  return s_confirm;
+}
+
 bool settings_quick_talk(void) {
   return s_quick_talk;
 }

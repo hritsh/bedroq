@@ -217,19 +217,11 @@ static void prv_try_send(void *ctx) {
   vibes_double_pulse();
 }
 
-void chat_dictation_done(DictationSessionStatus status, char *transcription) {
-  if (status != DictationSessionStatusSuccess || !transcription || !transcription[0]) {
-    if (status == DictationSessionStatusFailureNoSpeechDetected) {
-      prv_add(false, true, "Didn't catch that. Select to try again.");
-    } else if (status == DictationSessionStatusFailureConnectivityError ||
-               status == DictationSessionStatusFailureDisabled) {
-      prv_add(false, true, "Can't listen right now.");
-    }
-    return;
-  }
+void chat_send_followup(const char *text) {
+  if (!text || !text[0]) return;
   s_request_id++;
-  prv_add(true, false, transcription);
-  snprintf(s_pending, sizeof(s_pending), "%s", transcription);
+  prv_add(true, false, text);
+  snprintf(s_pending, sizeof(s_pending), "%s", text);
   s_send_tries = 0;
   if (s_send_timer) app_timer_cancel(s_send_timer);
   s_send_timer = app_timer_register(SEND_RETRY_MS, prv_try_send, NULL);
@@ -240,6 +232,23 @@ void chat_dictation_done(DictationSessionStatus status, char *transcription) {
   s_dots_timer = app_timer_register(350, prv_dots_tick, NULL);
   prv_cancel_wait();
   s_wait_timer = app_timer_register(WAIT_MS, prv_gave_up, NULL);
+}
+
+void chat_dictation_done(DictationSessionStatus status, char *transcription) {
+  if (status != DictationSessionStatusSuccess || !transcription || !transcription[0]) {
+    if (status == DictationSessionStatusFailureNoSpeechDetected) {
+      prv_add(false, true, "Didn't catch that. Select to try again.");
+    } else if (status == DictationSessionStatusFailureConnectivityError ||
+               status == DictationSessionStatusFailureDisabled) {
+      prv_add(false, true, "Can't listen right now.");
+    }
+    return;
+  }
+  if (settings_confirm()) {
+    reply_window_push_followup(transcription);
+    return;
+  }
+  chat_send_followup(transcription);
 }
 
 static void prv_select(ClickRecognizerRef rec, void *ctx) {
