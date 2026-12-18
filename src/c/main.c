@@ -313,6 +313,9 @@ static void prv_wakeup(WakeupId id, int32_t cookie) {
 }
 
 static void prv_init(void) {
+#ifdef _PBL_API_EXISTS_app_touch_navigation_enable
+  app_touch_navigation_enable(true);
+#endif
   prv_load_settings();
   theme_init();
   prompts_init();
