@@ -53,6 +53,15 @@ GColor theme_text(void) {
   return prv_light(theme_bg()) ? GColorBlack : GColorWhite;
 }
 
+GColor theme_muted(void) {
+#if defined(PBL_COLOR)
+  if (!s_bg) return GColorDarkGray;
+  return prv_light(theme_bg()) ? GColorDarkGray : GColorLightGray;
+#else
+  return theme_text();
+#endif
+}
+
 GColor theme_clock(void) {
 #if defined(PBL_COLOR)
   // The same colour as the background would hide the time.

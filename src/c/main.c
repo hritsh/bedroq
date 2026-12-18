@@ -272,9 +272,12 @@ static void prv_inbox(DictionaryIterator *iter, void *ctx) {
   int32_t request_id = prv_int(iter, MESSAGE_KEY_REQ_ID, -1);
   Tuple *chat = dict_find(iter, MESSAGE_KEY_CHAT);
   if (chat) {
-    // 1: Hermes answered home's question (the question is in RESULT_DETAIL). 2: a follow-up's answer.
+    // 1: Hermes answered home's question (the question is in RESULT_DETAIL).
+    // 2: a follow-up's answer. 3: thread history. 4: live tool progress for a follow-up.
     int kind = (int)prv_int(iter, MESSAGE_KEY_CHAT, 0);
-    if (kind == 3) {
+    if (kind == 4) {
+      chat_handle_progress(request_id, prv_string(iter, MESSAGE_KEY_RESULT_TEXT));
+    } else if (kind == 3) {
       chat_handle_history(request_id, prv_string(iter, MESSAGE_KEY_REPLY));
     } else if (kind == 1) {
       home_handle_chat(request_id, prv_string(iter, MESSAGE_KEY_RESULT_DETAIL), prv_string(iter, MESSAGE_KEY_REPLY));

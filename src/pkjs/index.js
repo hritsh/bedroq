@@ -578,7 +578,7 @@ function attemptAgent(agent, message, requestId, retries) {
         // Our own plugin: keep the watch waiting (status 2) until Hermes answers in Discord.
         var waiting = hermes.isSelf(agent) && hermes.awaitReply(res, message,
           function (headline, body) { chat(requestId, 1, 1, message, body); }, log,
-          function () { result(requestId, 2, 'Hermes is thinking...', quoted); },
+          function (step) { result(requestId, 2, step || 'Hermes is thinking...', quoted); },
           function () { result(requestId, 1, sent, 'No answer yet. It will be in Discord #watch.'); });
         result(requestId, waiting ? 2 : 1, waiting ? 'Hermes is thinking...' : sent, quoted);
       } else if (res && res.code === 'PLUGIN_UNAVAILABLE' && retries < AGENT_RETRY.tries) {
@@ -1073,7 +1073,10 @@ Pebble.addEventListener('appmessage', function (e) {
     if (followId === lastFollowUp) return; // a repeat of one already sent
     lastFollowUp = followId;
     log('follow-up: ' + payload.FOLLOWUP);
-    hermes.followUp(String(payload.FOLLOWUP), function (ok, text) { chat(followId, 2, ok, '', text); }, log);
+    hermes.followUp(String(payload.FOLLOWUP),
+      function (ok, text) { chat(followId, 2, ok, '', text); },
+      log,
+      function (step) { send({ REQ_ID: followId, CHAT: 4, RESULT_TEXT: clip(step, 60) }); });
     return;
   }
   if (payload.CONFIRM_SEND !== undefined) {

@@ -11,9 +11,9 @@ var secrets = {};
 try { secrets = require('./secrets'); } catch (e) {}
 
 var API = 'https://discord.com/api/v10';
-var POLL_MS = 2500;
+var POLL_MS = 1500;
 var GIVE_UP_MS = 150000; // Hermes runs that take longer are read in Discord
-var SETTLE_MS = 5000; // Hermes may split a long answer; wait this long after the last part
+var SETTLE_MS = 2000; // Hermes may split a long answer; wait this long after the last part
 var NUDGE_MS = 30000; // the watch gives up on a request after 45s of silence; tell it we're still here
 var LAST_KEY = 'bedroq.lastPost';
 var HISTORY_KEY = 'bedroq.replies';
@@ -66,6 +66,28 @@ function approvalNote(text) {
   return 'Needs your OK in Discord to run' + (cmd ? ':\n' + cmd.slice(0, 160) : ' a command.');
 }
 
+// Hermes posts live tool-progress updates into the thread as one message it edits in place
+// (e.g. "📚 Reading skill use-spark\n💻 terminal\n```\nspark emails --page-size 5\n```").
+// Returns the latest step as a short plain-ASCII line for the watch, or null for a normal reply.
+var PROGRESS_EMOJI = /^(?:[\u23F3\u2692-\u2699\u26A1\u2702\u270F]|\uD83C[\uDF10\uDF99\uDFA0-\uDFFF]|\uD83D[\uDCA1\uDCAC\uDCAD\uDCBB-\uDDFF\uDE80\uDEE0]|\uD83E[\uDD16\uDDED\uDDE0\uDDE9\uDDEA])\uFE0F?\s+/;
+function progressStep(text) {
+  var raw = String(text || '').trim();
+  if (!raw || !PROGRESS_EMOJI.test(raw)) return null;
+  var lines = raw.split(/\r?\n/).map(function (l) { return l.trim(); })
+    .filter(function (l) { return l && !/^```/.test(l); });
+  for (var i = lines.length - 1; i >= 0; i--) {
+    var clean = lines[i]
+      .replace(/^[^\x20-\x7E]+\s*/, '')
+      .replace(/[`*_]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) continue;
+    if (/^terminal$/i.test(clean)) return 'Running command...';
+    return clean.length > 48 ? clean.slice(0, 47) + '...' : clean;
+  }
+  return 'Working...';
+}
+
 function remember(question, answer) {
   var list = [];
   try { list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) {}
@@ -75,8 +97,9 @@ function remember(question, answer) {
 
 // Discord threads started from a message share its id. Poll the thread until Hermes has answered
 // and gone quiet, then call show(headline, body). Returns false when it can't wait (no reader
-// bot, no message id), so the caller shows "Sent" instead. While waiting, stillWaiting() is called
-// every NUDGE_MS; gaveUp() if Hermes stays silent past GIVE_UP_MS.
+// bot, no message id), so the caller shows "Sent" instead. While waiting, stillWaiting(step) is
+// called whenever Hermes reports a new tool/thinking step and every NUDGE_MS; gaveUp() if Hermes
+// stays silent past GIVE_UP_MS.
 // thread: a follow-up's conversation; only Hermes's messages after the follow-up count.
 function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
   if (!enabled()) return false;
@@ -86,12 +109,19 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
   var after = thread ? '&after=' + posted : '';
   if (!thread) localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: posted, at: Date.now() }));
   var started = Date.now(), nudged = started;
-  var parts = {}, lastNew = 0;
+  var parts = {}, lastNew = 0, lastStep = '';
   function tick() {
     get('/channels/' + id + '/messages?limit=20' + after, function (status, list) {
+      var latestStep = '';
       if (status === 200 && list && list.length) {
-        list.forEach(function (m) {
-          if (m.author && m.author.id === secrets.hermesBotId && m.content && !parts[m.id]) {
+        list.slice().reverse().forEach(function (m) {
+          if (!(m.author && m.author.id === secrets.hermesBotId && m.content)) return;
+          var step = progressStep(m.content);
+          if (step) {
+            latestStep = step;
+            return;
+          }
+          if (!parts[m.id] || parts[m.id].text !== m.content) {
             parts[m.id] = { at: Date.parse(m.timestamp), text: m.content };
             lastNew = Date.now();
           }
@@ -118,7 +148,14 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
         if (gaveUp) gaveUp();
         return;
       }
-      if (stillWaiting && Date.now() - nudged >= NUDGE_MS) { nudged = Date.now(); stillWaiting(); }
+      if (latestStep && latestStep !== lastStep) {
+        lastStep = latestStep;
+        nudged = Date.now();
+        if (stillWaiting) stillWaiting(lastStep);
+      } else if (stillWaiting && Date.now() - nudged >= NUDGE_MS) {
+        nudged = Date.now();
+        stillWaiting(lastStep);
+      }
       setTimeout(tick, POLL_MS);
     });
   }
@@ -127,15 +164,16 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
 }
 
 // A follow-up said on the chat screen: post it in the conversation's thread and wait for Hermes.
-// answer(ok, text) is called once.
-function followUp(text, answer, log) {
+// answer(ok, text) is called once; onProgress(step) as Hermes runs tools.
+function followUp(text, answer, log, onProgress) {
   var chat = null;
   try { chat = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null'); } catch (e) {}
   if (!chat || !chat.thread || !Pebble.invokeAction) { answer(0, 'No conversation to follow up. Ask from the home screen.'); return; }
   Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: text, thread_id: chat.thread } })
     .then(function (res) {
       if (!res || !res.ok) { answer(0, (res && res.message) || 'Couldn\'t send it.'); return; }
-      var waiting = awaitReply(res, text, function (h, body) { answer(1, body); }, log, null,
+      var waiting = awaitReply(res, text, function (h, body) { answer(1, body); }, log,
+        function (step) { if (onProgress && step) onProgress(step); },
         function () { answer(0, 'No answer yet. It will be in Discord #watch.'); }, chat.thread);
       if (!waiting) answer(0, 'Sent, but can\'t read the answer here.');
     }, function () { answer(0, 'Couldn\'t reach the Hermes plugin.'); });
@@ -193,6 +231,7 @@ function openThread(index, done) {
     list.slice().reverse().forEach(function (m) {
       if (!m.content || (m.type !== 0 && m.type !== 19)) return;
       var mine = !(m.author && m.author.id === secrets.hermesBotId);
+      if (!mine && progressStep(m.content)) return;
       var shown = mine ? m.content : (approvalNote(m.content) || m.content);
       lines.push((mine ? '>' : '<') + String(shown).replace(/\x1f/g, ' ').slice(0, 400));
     });
@@ -216,4 +255,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { approvalNote: approvalNote, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { approvalNote: approvalNote, progressStep: progressStep, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

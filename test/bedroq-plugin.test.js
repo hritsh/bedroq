@@ -102,3 +102,21 @@ test('a reminder that rings on the watch is marked so Hermes does not ping too',
   await plugin.run({ action: 'create_reminder', args: { title: 'stretch', due_iso: '2026-12-18T18:00:00+04:00', rings_on_watch: true } });
   assert.equal(posts[0], 'remind me to stretch at 2026-12-18T18:00:00+04:00 (rings on watch)');
 });
+
+test('progressStep extracts latest Hermes tool step and ignores real replies', () => {
+  const hermes = require('../src/pkjs/hermes');
+  assert.equal(hermes.progressStep('📚 Reading skill use-spark'), 'Reading skill use-spark');
+  assert.equal(
+    hermes.progressStep('📚 Reading skill use-spark\n💻 terminal\n```\nspark emails --page-size 5\n```'),
+    'spark emails --page-size 5'
+  );
+  assert.equal(
+    hermes.progressStep('📚 Reading skill use-spark\n💻 terminal\n```\nspark emails --page-size 5\n```\n```\nspark thread 10739\n```'),
+    'spark thread 10739'
+  );
+  assert.equal(hermes.progressStep('🔍 Searching the web for Dubai weather'), 'Searching the web for Dubai weather');
+  assert.equal(hermes.progressStep('💭 Checking calendar...'), 'Checking calendar...');
+  assert.equal(hermes.progressStep('Dubai is mostly sunny and 28°C right now.'), null);
+  assert.equal(hermes.progressStep('⏰ Stretch'), null);
+  assert.equal(hermes.progressStep('☀️ Sunny and 28°C'), null);
+});

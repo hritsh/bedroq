@@ -43,7 +43,7 @@ static int prv_width(void) {
 
 // The box a line's words take, before the bubble's padding.
 static GSize prv_text_size(const ChatLine *line, int max_w) {
-  if (line->typing) return GSize(34, 14);
+  if (line->typing) return GSize(34, line->text[0] ? 32 : 14);
   GSize s = graphics_text_layout_get_content_size(line->text, prv_font(line->mine),
                                                   GRect(0, 0, max_w, 4000),
                                                   GTextOverflowModeWordWrap, GTextAlignmentLeft);
@@ -79,8 +79,9 @@ static void prv_page_update(Layer *layer, GContext *ctx) {
     ChatLine *line = &s_lines[i];
     GSize t = prv_text_size(line, prv_max_text_w(line));
     int bw = t.w + 2 * BUBBLE_PAD, bh = t.h + 2 * BUBBLE_PAD;
+    int box_h = line->typing ? 14 + 2 * BUBBLE_PAD : bh;
     int x = line->mine ? w - SIDE - bw : SIDE;
-    GRect bubble = GRect(x, y, bw, bh);
+    GRect bubble = GRect(x, y, bw, box_h);
     GColor fg;
     if (line->mine) {
       graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(THEME_BG, GColorBlack));
@@ -102,11 +103,17 @@ static void prv_page_update(Layer *layer, GContext *ctx) {
       for (int d = 0; d < 3; d++) {
         bool lit = (s_dots_step % 4) == d;
         graphics_context_set_fill_color(ctx, lit ? GColorBlack : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite));
-        GPoint p = GPoint(x + BUBBLE_PAD + 7 + d * 10, y + bh / 2);
+        GPoint p = GPoint(x + BUBBLE_PAD + 7 + d * 10, y + box_h / 2);
         graphics_fill_circle(ctx, p, lit ? 3 : 2);
 #if !defined(PBL_COLOR)
         if (!lit) { graphics_context_set_stroke_color(ctx, GColorBlack); graphics_draw_circle(ctx, p, 2); }
 #endif
+      }
+      if (line->text[0]) {
+        graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+        graphics_draw_text(ctx, line->text, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                           GRect(SIDE, y + box_h + 2, w - 2 * SIDE, 16),
+                           GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
       }
       y += bh + GAP;
       continue;
@@ -169,7 +176,7 @@ static void prv_add_line(bool mine, bool status, bool typing, const char *text) 
   line->mine = mine;
   line->status = status;
   line->typing = typing;
-  snprintf(line->text, sizeof(line->text), "%s", text && text[0] ? text : " ");
+  snprintf(line->text, sizeof(line->text), "%s", typing ? (text ? text : "") : (text && text[0] ? text : " "));
   prv_relayout();
 }
 
@@ -365,6 +372,16 @@ void chat_window_open(const char *question, const char *answer) {
   window_set_background_color(s_window, PBL_IF_COLOR_ELSE(theme_bg(), GColorWhite));
   window_set_window_handlers(s_window, (WindowHandlers){ .load = prv_load, .unload = prv_unload });
   window_stack_push(s_window, true);
+}
+
+void chat_handle_progress(int32_t request_id, const char *text) {
+  if (request_id != s_request_id || !s_waiting || !s_count) return;
+  ChatLine *last = &s_lines[s_count - 1];
+  if (!last->typing) return;
+  snprintf(last->text, sizeof(last->text), "%s", text ? text : "");
+  prv_cancel_wait();
+  s_wait_timer = app_timer_register(WAIT_MS, prv_gave_up, NULL);
+  prv_relayout();
 }
 
 void chat_handle_answer(int32_t request_id, int ok, const char *text) {

@@ -108,6 +108,16 @@ static void prv_quick_exit(void *ctx) {
 
 // One short line between the time and the sprite: what the app is doing or what came of it.
 // It clears itself a few seconds after a result, so the idle screen has no text.
+// While waiting, keep it muted (non-bold, greyed, one line) so live tool steps aren't flashy.
+static void prv_set_main_style(bool muted) {
+  if (!s_main || s_coin_shown) return;
+  text_layer_set_font(s_main, fonts_get_system_font(muted ? FONT_KEY_GOTHIC_14 : FONT_KEY_GOTHIC_14_BOLD));
+  text_layer_set_text_color(s_main, muted ? theme_muted() : theme_text());
+  GRect f = s_main_frame;
+  if (muted) { f.origin.y += 4; f.size.h = 18; }
+  layer_set_frame(text_layer_get_layer(s_main), f);
+}
+
 static void prv_show(const char *main, const char *sub) {
   snprintf(s_main_text, sizeof(s_main_text), "%s", main ? main : "");
   snprintf(s_sub_text, sizeof(s_sub_text), "%s", sub ? sub : "");
@@ -169,6 +179,7 @@ static void prv_clear(void *ctx) {
 
 static void prv_show_idle(void) {
   prv_coin_off();
+  prv_set_main_style(false);
   prv_show("", "");
   prv_set_frame(SpriteIdle);
 }
@@ -177,6 +188,7 @@ static void prv_start_waiting(void) {
   prv_coin_off();
   s_waiting = true;
   s_think_step = 0;
+  prv_set_main_style(true);
   prv_cancel(&s_anim_timer);
   s_anim_timer = app_timer_register(ANIM_MS, prv_anim_tick, NULL);
 }
@@ -186,6 +198,7 @@ static void prv_finish(bool ok, const char *main, const char *sub) {
   prv_cancel(&s_anim_timer);
   prv_think_show(false);
   prv_cancel(&s_timeout_timer);
+  prv_set_main_style(false);
   prv_show(main, sub);
   prv_set_frame(ok ? SpriteWave : SpriteIdle);
   prv_cancel(&s_settle_timer);
@@ -554,7 +567,7 @@ void home_refresh_settings(void) {
   if (!s_window || !s_time) return;
   window_set_background_color(s_window, theme_bg());
   text_layer_set_text_color(s_time, theme_clock());
-  text_layer_set_text_color(s_main, theme_text());
+  text_layer_set_text_color(s_main, s_waiting ? theme_muted() : theme_text());
   layer_mark_dirty(window_get_root_layer(s_window));
 }
 

@@ -25,6 +25,7 @@ void theme_init(void);
 bool theme_set(int32_t bg, int32_t clock);
 GColor theme_bg(void);
 GColor theme_text(void);
+GColor theme_muted(void);
 GColor theme_clock(void);
 GColor theme_accent(void);
 
@@ -63,6 +64,8 @@ void home_handle_chat(int32_t request_id, const char *question, const char *answ
 void chat_window_open(const char *question, const char *answer);
 // ok 0: a failure to show in place of the answer.
 void chat_handle_answer(int32_t request_id, int ok, const char *text);
+// Live tool/thinking step while waiting for a follow-up answer.
+void chat_handle_progress(int32_t request_id, const char *text);
 // What was said for a follow-up (home owns the one dictation session).
 void chat_window_open_thread(int index, const char *title);
 void chat_handle_history(int32_t request_id, const char *text);
