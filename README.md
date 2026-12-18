@@ -1,3 +1,18 @@
+# Bedroq
+
+A personal fork of [Bucky](https://github.com/blacklava2002/Bucky) wired to a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent). Everything Bucky does still works. On top of that:
+
+- **Hermes is the agent.** A plugin bundled in the app posts to a private Discord channel, where Hermes picks it up. Its answer comes back on the reply screen, read through a read-only Discord bot.
+- **Notes and reminders go to Obsidian.** "Note …" lands in the vault's Inbox, and "remind me …" goes onto `reminders.md`. On the server, these are filed without an LLM call.
+- **Offline queue.** With no connection, posts wait on the phone and go out first, in order, once it's back.
+- **Red theme** with a black clock.
+
+Build with `./build.sh` (or `./build.sh install` over adb). It reads the webhook URL and bot token from `~/.config/hermes-watch/` into gitignored files, so nothing private is committed. Pull Bucky's updates with `git fetch upstream && git merge upstream/main`.
+
+The rest of this README is Bucky's.
+
+---
+
 # Bucky
 
 A plugin-powered voice assistant for Pebble, and a spiritual successor to Bobby and Billy. Press Select and talk. Bucky sets timers
