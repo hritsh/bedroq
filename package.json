@@ -3,7 +3,7 @@
   "description": "A plugin-powered voice assistant for Pebble: talk to set timers and alarms, ask the weather, send texts, or hand off to Claude, Muse, Grok or ChatGPT.",
   "author": "hritsh",
   "license": "MIT",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "homepage": "https://github.com/hritsh/bedroq#readme",
   "repository": {
     "type": "git",
@@ -124,6 +124,76 @@
           "type": "bitmap",
           "name": "SPRITE_LISTEN_BIG",
           "file": "images/sprite_listen_big.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_THINK_A",
+          "file": "images/sprite_think_a.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_THINK_A_BIG",
+          "file": "images/sprite_think_a_big.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_THINK_B",
+          "file": "images/sprite_think_b.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_THINK_B_BIG",
+          "file": "images/sprite_think_b_big.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "CLOUD_1",
+          "file": "images/cloud_1.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "CLOUD_1_BIG",
+          "file": "images/cloud_1_big.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "CLOUD_2",
+          "file": "images/cloud_2.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "CLOUD_2_BIG",
+          "file": "images/cloud_2_big.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "CLOUD_3",
+          "file": "images/cloud_3.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "CLOUD_3_BIG",
+          "file": "images/cloud_3_big.png",
           "targetPlatforms": [
             "emery",
             "gabbro"

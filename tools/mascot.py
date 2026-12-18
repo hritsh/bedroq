@@ -98,7 +98,63 @@ for y in range(7, 18):
 WAVE.update({(12, 9): "M", (12, 12): "M"})
 WAVE = frame(WAVE)
 
-FRAMES = {"idle": frame({}), "talk": TALK, "listen": LISTEN, "wave": WAVE}
+# Thinking: hand on her chin, mouth to one side, eyes glancing up. Two frames, eyes up-right and
+# up-left, so she looks around while the thought cloud fills.
+def think(right):
+    e = {}
+    for x in (7, 8, 13, 14):  # eyes move up a row
+        e[(10, x)] = "S"
+    lx, rx = (8, 14) if right else (7, 13)
+    for ex in (7, 13):
+        e[(8, ex)] = "E"; e[(8, ex + 1)] = "E"
+        e[(9, ex)] = "E"; e[(9, ex + 1)] = "E"
+    e[(8, lx)] = "e"; e[(8, rx)] = "e"
+    e.update({(12, 10): "S", (12, 11): "S", (12, 12): "M"})  # a small, sideways mouth
+    # Her right hand (viewer's left) as a fist under her chin, a grey sleeve down to the shoulder.
+    e.update(row_edits(13, "KSSK", 4))
+    e.update(row_edits(14, "KSSSK", 4))
+    e.update(row_edits(15, "KSsSK", 4))
+    e.update(row_edits(16, "KCCK", 4))
+    for y in range(17, 20):
+        e.update(row_edits(y, "KCCK", 4))
+    e.update({(19, 5): "C", (20, 5): "K"})  # that hand is no longer by her side
+    return frame(e)
+
+
+THINK_A, THINK_B = think(True), think(False)
+
+# The thought cloud, with one to three dots filled in. Its puffs trail down-left to her head.
+CLOUD = [
+    "......KKKKKKKKK.....",
+    "....KKWWWWWWWWWKK...",
+    "...KWWWWWWWWWWWWWK..",
+    "..KWWWWWWWWWWWWWWWK.",
+    "..KWWWWWWWWWWWWWWWK.",
+    "..KWWWWWWWWWWWWWWWK.",
+    "..KWWWWWWWWWWWWWWWK.",
+    "...KWWWWWWWWWWWWWK..",
+    "....KKWWWWWWWWWKK...",
+    "......KKKKKKKKK.....",
+    "....................",
+    "...KKK..............",
+    "...KWK..............",
+    "...KKK..............",
+    ".KK.................",
+    ".KK.................",
+]
+
+
+def cloud(dots):
+    rows = [list(r) for r in CLOUD]
+    for i in range(dots):
+        for y in (5, 6):
+            for x in (5 + 4 * i, 6 + 4 * i):
+                rows[y][x] = "K"
+    return ["".join(r) for r in rows]
+
+
+FRAMES = {"idle": frame({}), "talk": TALK, "listen": LISTEN, "wave": WAVE,
+          "think_a": THINK_A, "think_b": THINK_B}
 
 
 def render(rows, scale, size, bw=False):
@@ -190,6 +246,11 @@ def main():
         render(rows, 3, (67, 82)).save(f"{out}/sprite_{name}.png")
         render(rows, 4, (101, 122)).save(f"{out}/sprite_{name}_big.png")
         render(rows, 3, (67, 82), bw=True).save(f"{out}/sprite_{name}~bw.png")
+    for n in (1, 2, 3):
+        rows = cloud(n)
+        render(rows, 2, (40, 32)).save(f"{out}/cloud_{n}.png")
+        render(rows, 3, (60, 48)).save(f"{out}/cloud_{n}_big.png")
+        render(rows, 2, (40, 32), bw=True).save(f"{out}/cloud_{n}~bw.png")
     head = [r[2:20] for r in frame({})[1:16]]  # 18x15 head and shoulders
     # Launcher and store icons: her head on a red rounded square, so it shows on dark screens.
     backed(head, 1, 25).save(f"{out}/menu_icon.png")
@@ -210,7 +271,8 @@ def main():
     notes.save(f"{out}/menu_notes~bw.png")
     # Preview on the watch's red, at the big size.
     os.makedirs("docs", exist_ok=True)
-    sheet = Image.new("RGBA", (4 * 121, 142), (255, 0, 0, 255))
+    sheet = Image.new("RGBA", (len(FRAMES) * 121 + 70, 142), (255, 0, 0, 255))
+    sheet.alpha_composite(render(cloud(3), 3, (60, 48)), (len(FRAMES) * 121, 10))
     for i, name in enumerate(FRAMES):
         sheet.alpha_composite(render(FRAMES[name], 4, (101, 122)), (10 + i * 121, 10))
     sheet.save("docs/mascot-preview.png")

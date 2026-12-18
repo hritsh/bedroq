@@ -103,6 +103,8 @@ typedef enum {
   SpriteTalk,
   SpriteWave,
   SpriteListen,
+  SpriteThinkA,  // hand on chin, eyes up-right
+  SpriteThinkB,  // eyes up-left
   SpriteFrameCount,
 } SpriteFrame;
 GBitmap *sprite_frame(SpriteFrame frame);

@@ -7,7 +7,7 @@
 #define MAIN_LEN 64
 #define SUB_LEN 160
 #define REQUEST_TIMEOUT_MS 45000
-#define ANIM_MS 350
+#define ANIM_MS 450
 #define WAVE_MS 3000
 #define QUICK_EXIT_MS 4000
 #define CLEAR_MS 8000
@@ -28,7 +28,8 @@ static GBitmap *s_coin;
 static bool s_coin_shown;
 static GRect s_sprite_frame;
 // Bedroq: while waiting she stands still with a thought bubble whose dots light up in turn.
-static Layer *s_think;
+static BitmapLayer *s_think;
+static GBitmap *s_cloud_bmp;
 static int s_think_step;
 static GRect s_main_frame;
 static DictationSession *s_dictation;
@@ -64,35 +65,23 @@ static void prv_cancel(AppTimer **timer) {
   }
 }
 
-// A thought bubble up and right of her head: two small puffs leading to it, three dots inside.
-static void prv_think_update(Layer *layer, GContext *ctx) {
-  GRect b = layer_get_bounds(layer);
-  int bw = b.size.w - 2, bh = 26;
-  GRect bubble = GRect(b.size.w - bw - 1, 1, bw, bh);
-  graphics_context_set_fill_color(ctx, GColorWhite);
-  graphics_context_set_stroke_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, bubble, 12, GCornersAll);
-  graphics_draw_round_rect(ctx, bubble, 12);
-  GPoint puffs[2] = { GPoint(10, bh + 9), GPoint(4, bh + 17) };
-  int radii[2] = { 5, 3 };
-  for (int i = 0; i < 2; i++) {
-    graphics_fill_circle(ctx, puffs[i], radii[i]);
-    graphics_draw_circle(ctx, puffs[i], radii[i]);
-  }
-  int cx = bubble.origin.x + bw / 2, cy = 1 + bh / 2;
-  for (int i = 0; i < 3; i++) {
-    GPoint p = GPoint(cx + (i - 1) * 12, cy);
-    bool lit = (s_think_step % 4) == i;
-    graphics_context_set_fill_color(ctx, lit ? GColorBlack : PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
-    graphics_fill_circle(ctx, p, lit ? 4 : 3);
-    if (!lit) graphics_draw_circle(ctx, p, 3);
-  }
-}
+// Thinking: her chin-on-fist pose, glancing one way then the other, and a pixel thought cloud
+// over her shoulder whose dots fill in one, two, three, then start again.
+static const uint32_t s_cloud_ids[3] = {
+#if PBL_DISPLAY_WIDTH >= 200
+  RESOURCE_ID_CLOUD_1_BIG, RESOURCE_ID_CLOUD_2_BIG, RESOURCE_ID_CLOUD_3_BIG,
+#else
+  RESOURCE_ID_CLOUD_1, RESOURCE_ID_CLOUD_2, RESOURCE_ID_CLOUD_3,
+#endif
+};
 
 static void prv_think_show(bool on) {
   if (!s_think) return;
-  layer_set_hidden(s_think, !on || s_coin_shown);
-  layer_mark_dirty(s_think);
+  if (s_cloud_bmp) gbitmap_destroy(s_cloud_bmp);
+  s_cloud_bmp = NULL;
+  if (on && !s_coin_shown) s_cloud_bmp = gbitmap_create_with_resource(s_cloud_ids[s_think_step % 3]);
+  bitmap_layer_set_bitmap(s_think, s_cloud_bmp);
+  layer_set_hidden(bitmap_layer_get_layer(s_think), !s_cloud_bmp);
 }
 
 static void prv_anim_tick(void *ctx) {
@@ -102,7 +91,7 @@ static void prv_anim_tick(void *ctx) {
     return;
   }
   s_think_step++;
-  prv_set_frame(SpriteIdle);
+  prv_set_frame((s_think_step / 6) % 2 ? SpriteThinkB : SpriteThinkA);
   prv_think_show(true);
   s_anim_timer = app_timer_register(ANIM_MS, prv_anim_tick, NULL);
 }
@@ -449,14 +438,22 @@ static void prv_load(Window *window) {
   bitmap_layer_set_bitmap(s_sprite, idle);
   layer_add_child(root, bitmap_layer_get_layer(s_sprite));
 
-  // The thought bubble: from her head's right side up toward the corner.
-  int think_x = s_sprite_frame.origin.x + s_sprite_frame.size.w * 3 / 5;
-  int think_w = width - think_x - PBL_IF_ROUND_ELSE(14, 2);
-  if (think_w > 58) think_w = 58;
-  s_think = layer_create(GRect(think_x, sprite_top - 24, think_w, 50));
-  layer_set_update_proc(s_think, prv_think_update);
-  layer_set_hidden(s_think, true);
-  layer_add_child(root, s_think);
+  // The thought cloud: its puffs end by the top-right of her head; kept clear of the action bar.
+#if PBL_DISPLAY_WIDTH >= 200
+  GSize cloud = GSize(60, 48);
+  int px = 3;
+#else
+  GSize cloud = GSize(40, 32);
+  int px = 2;
+#endif
+  int sprite_px = size.w / 22;
+  int cloud_x = s_sprite_frame.origin.x + 16 * sprite_px - px;
+  if (cloud_x + cloud.w > width - PBL_IF_ROUND_ELSE(12, 1)) cloud_x = width - PBL_IF_ROUND_ELSE(12, 1) - cloud.w;
+  int cloud_y = sprite_top + (size.h - 27 * sprite_px) + 3 * sprite_px - cloud.h;
+  s_think = bitmap_layer_create(GRect(cloud_x, cloud_y, cloud.w, cloud.h));
+  bitmap_layer_set_compositing_mode(s_think, GCompOpSet);
+  layer_set_hidden(bitmap_layer_get_layer(s_think), true);
+  layer_add_child(root, bitmap_layer_get_layer(s_think));
 
   s_main_frame = GRect(left + status_inset, status_top, width - 2 * status_inset, status_h);
   s_main = text_layer_create(s_main_frame);
@@ -500,8 +497,10 @@ static void prv_unload(Window *window) {
   s_coin = NULL;
   s_coin_shown = false;
   text_layer_destroy(s_main);
-  layer_destroy(s_think);
+  bitmap_layer_destroy(s_think);
   s_think = NULL;
+  if (s_cloud_bmp) gbitmap_destroy(s_cloud_bmp);
+  s_cloud_bmp = NULL;
   bitmap_layer_destroy(s_sprite);
   text_layer_destroy(s_time);
   action_bar_layer_destroy(s_action_bar);
