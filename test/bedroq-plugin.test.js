@@ -116,6 +116,8 @@ test('progressStep maps Hermes tool steps to friendly labels and ignores real re
   );
   assert.equal(hermes.progressStep('💻 terminal\n```\nspark calendar today\n```'), 'Checking calendar...');
   assert.equal(hermes.progressStep('🔍 Searching the web for Dubai weather'), 'Searching: Dubai weather');
+  assert.equal(hermes.progressStep('💻 terminal\n```\n~/.local/bin/t3watch start bedroq "fix"\n```'), 'Starting T3 thread...');
+  assert.equal(hermes.progressStep('💻 terminal\n```\n~/.local/bin/t3watch threads\n```'), 'Checking T3 Code...');
   assert.equal(hermes.progressStep('🌐 Fetching https://example.com/page'), 'Reading webpage...');
   assert.equal(hermes.progressStep('💭 Checking calendar...'), 'Checking calendar...');
   assert.equal(hermes.progressStep('Dubai is mostly sunny and 28°C right now.'), null);

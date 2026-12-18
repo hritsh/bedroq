@@ -80,6 +80,9 @@ function friendlyStep(clean) {
   if (/\b(?:vault|obsidian|reminders\.md)\b/i.test(clean)) return 'Checking notes...';
   if (/\bbeeper\b/i.test(clean)) return 'Checking messages...';
   if (/\blights\b|47321/i.test(clean)) return 'Adjusting lights...';
+  if (/t3watch\s+limits\b/i.test(clean)) return 'Checking limits...';
+  if (/t3watch\s+(?:start|send)\b/i.test(clean)) return 'Starting T3 thread...';
+  if (/\bt3watch\b|\bt3-code\b/i.test(clean)) return 'Checking T3 Code...';
   if (/\bcronjob\b|\bschedule\b/i.test(clean)) return 'Setting reminder...';
   var sk = /^Reading skill\s+(.+)$/i.exec(clean);
   if (sk) return 'Loading ' + sk[1] + '...';
