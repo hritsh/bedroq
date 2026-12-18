@@ -32,7 +32,8 @@ GColor theme_accent(void);
 bool comm_send_transcript(const char *text, int32_t request_id, bool done_listening);
 bool comm_confirm_send(int32_t request_id);
 // A follow-up said on the chat screen: the phone posts it in the conversation's thread.
-bool comm_send_followup(const char *text, int32_t request_id);
+// 0 sent, 1 link busy (nothing went out: try again), 2 failed after starting (it may have gone).
+int comm_send_followup(const char *text, int32_t request_id);
 // Asks the phone to turn Quiet Time on (true) or put it back (false).
 bool comm_listen(bool listening);
 

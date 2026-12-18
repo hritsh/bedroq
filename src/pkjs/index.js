@@ -315,6 +315,8 @@ function reply(requestId, headline, body) {
   send({ REQ_ID: requestId, RESULT_OK: 1, RESULT_TEXT: clip(headline, 60), RESULT_DETAIL: '', REPLY: clip(body || ' ', 500) });
 }
 
+var lastFollowUp = -1;
+
 // Bedroq chat screen. kind 1: open it with question and answer; 2: a follow-up's answer.
 function chat(requestId, kind, ok, question, body) {
   var msg = { REQ_ID: requestId, CHAT: kind, RESULT_OK: ok, RESULT_TEXT: 'Hermes', REPLY: clip(body || ' ', 1000) };
@@ -1056,6 +1058,8 @@ Pebble.addEventListener('appmessage', function (e) {
   }
   if (payload.FOLLOWUP !== undefined) {
     var followId = payload.REQ_ID | 0;
+    if (followId === lastFollowUp) return; // a repeat of one already sent
+    lastFollowUp = followId;
     log('follow-up: ' + payload.FOLLOWUP);
     hermes.followUp(String(payload.FOLLOWUP), function (ok, text) { chat(followId, 2, ok, '', text); }, log);
     return;

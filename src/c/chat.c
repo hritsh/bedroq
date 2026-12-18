@@ -188,6 +188,29 @@ static void prv_gave_up(void *ctx) {
   vibes_double_pulse();
 }
 
+// Right after dictation the phone link is often still busy, so a follow-up is held and tried
+// again every SEND_RETRY_MS until it goes or SEND_TRIES run out.
+#define SEND_RETRY_MS 250
+#define SEND_TRIES 24
+static char s_pending[CHAT_LEN];
+static int s_send_tries;
+static AppTimer *s_send_timer;
+
+static void prv_try_send(void *ctx) {
+  s_send_timer = NULL;
+  // Only a busy link (nothing went out) is tried again; anything else may have reached the
+  // phone, so it waits for the answer (the phone drops a repeat of the same follow-up).
+  if (comm_send_followup(s_pending, s_request_id) != 1) return;
+  if (++s_send_tries < SEND_TRIES) {
+    s_send_timer = app_timer_register(SEND_RETRY_MS, prv_try_send, NULL);
+    return;
+  }
+  s_waiting = false;
+  prv_cancel_wait();
+  prv_add(false, true, "Couldn't reach the phone. Select to try again.");
+  vibes_double_pulse();
+}
+
 static void prv_dictation_cb(DictationSession *session, DictationSessionStatus status,
                              char *transcription, void *ctx) {
   if (status != DictationSessionStatusSuccess || !transcription || !transcription[0]) {
@@ -201,10 +224,10 @@ static void prv_dictation_cb(DictationSession *session, DictationSessionStatus s
   }
   s_request_id++;
   prv_add(true, false, transcription);
-  if (!comm_send_followup(transcription, s_request_id)) {
-    prv_add(false, true, "Couldn't reach the phone.");
-    return;
-  }
+  snprintf(s_pending, sizeof(s_pending), "%s", transcription);
+  s_send_tries = 0;
+  if (s_send_timer) app_timer_cancel(s_send_timer);
+  s_send_timer = app_timer_register(SEND_RETRY_MS, prv_try_send, NULL);
   s_waiting = true;
   s_dots_step = 0;
   prv_add_line(false, true, true, "");
@@ -277,6 +300,7 @@ static void prv_unload(Window *window) {
   s_page = NULL;
   if (s_dots_timer) app_timer_cancel(s_dots_timer);
   s_dots_timer = NULL;
+  // A follow-up still trying to go out keeps trying; its answer lands in the conversation.
   // A late answer still lands in the conversation for next time; nothing is waiting on screen.
 }
 
@@ -298,7 +322,11 @@ void chat_window_open(const char *question, const char *answer) {
 }
 
 void chat_handle_answer(int32_t request_id, int ok, const char *text) {
-  if (request_id != s_request_id || !s_waiting) return;
+  // The latest follow-up's answer counts even after the watch gave up on it (it replaces the
+  // failure line).
+  if (request_id != s_request_id) return;
+  if (s_send_timer) app_timer_cancel(s_send_timer);
+  s_send_timer = NULL;
   s_waiting = false;
   prv_cancel_wait();
   prv_add(false, !ok, text);

@@ -74,12 +74,18 @@ bool comm_listen(bool listening) {
   return app_message_outbox_send() == APP_MSG_OK;
 }
 
-bool comm_send_followup(const char *text, int32_t request_id) {
+int comm_send_followup(const char *text, int32_t request_id) {
   DictionaryIterator *iter;
-  if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
+  AppMessageResult r = app_message_outbox_begin(&iter);
+  if (r != APP_MSG_OK) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "follow-up: outbox_begin %d", (int)r);
+    return 1;
+  }
   dict_write_cstring(iter, MESSAGE_KEY_FOLLOWUP, text);
   dict_write_int32(iter, MESSAGE_KEY_REQ_ID, request_id);
-  return app_message_outbox_send() == APP_MSG_OK;
+  r = app_message_outbox_send();
+  if (r != APP_MSG_OK) APP_LOG(APP_LOG_LEVEL_WARNING, "follow-up: outbox_send %d", (int)r);
+  return r == APP_MSG_OK ? 0 : 2;
 }
 
 // Select on a message's "Send?" screen: the phone sends the message it is holding for this request.
