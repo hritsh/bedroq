@@ -68,8 +68,24 @@ function approvalNote(text) {
 
 // Hermes posts live tool-progress updates into the thread as one message it edits in place
 // (e.g. "📚 Reading skill use-spark\n💻 terminal\n```\nspark emails --page-size 5\n```").
-// Returns the latest step as a short plain-ASCII line for the watch, or null for a normal reply.
+// Returns a short, friendly plain-ASCII label for the watch, or null for a normal reply.
 var PROGRESS_EMOJI = /^(?:[\u23F3\u2692-\u2699\u26A1\u2702\u270F]|\uD83C[\uDF10\uDF99\uDFA0-\uDFFF]|\uD83D[\uDCA1\uDCAC\uDCAD\uDCBB-\uDDFF\uDE80\uDEE0]|\uD83E[\uDD16\uDDED\uDDE0\uDDE9\uDDEA])\uFE0F?\s+/;
+function friendlyStep(clean) {
+  if (/^spark\s+thread\b/i.test(clean)) return 'Reading email...';
+  if (/^spark\s+cal/i.test(clean)) return 'Checking calendar...';
+  if (/^spark\b|use-spark|\bemails?\b|\binbox\b/i.test(clean)) return 'Checking email...';
+  var ws = /^(?:Searching the web(?: for)?|web_search)\s*:?\s*(.*)$/i.exec(clean);
+  if (ws) return ws[1] ? 'Searching: ' + ws[1] : 'Searching web...';
+  if (/^(?:Fetching|Reading)\s+https?:\/\//i.test(clean) || /^web_extract\b/i.test(clean)) return 'Reading webpage...';
+  if (/\b(?:vault|obsidian|reminders\.md)\b/i.test(clean)) return 'Checking notes...';
+  if (/\bbeeper\b/i.test(clean)) return 'Checking messages...';
+  if (/\blights\b|47321/i.test(clean)) return 'Adjusting lights...';
+  if (/\bcronjob\b|\bschedule\b/i.test(clean)) return 'Setting reminder...';
+  var sk = /^Reading skill\s+(.+)$/i.exec(clean);
+  if (sk) return 'Loading ' + sk[1] + '...';
+  if (/^terminal$|^execute_code\b/i.test(clean)) return 'Running command...';
+  return clean;
+}
 function progressStep(text) {
   var raw = String(text || '').trim();
   if (!raw || !PROGRESS_EMOJI.test(raw)) return null;
@@ -82,8 +98,8 @@ function progressStep(text) {
       .replace(/\s+/g, ' ')
       .trim();
     if (!clean) continue;
-    if (/^terminal$/i.test(clean)) return 'Running command...';
-    return clean.length > 48 ? clean.slice(0, 47) + '...' : clean;
+    var label = friendlyStep(clean);
+    return label.length > 36 ? label.slice(0, 35) + '...' : label;
   }
   return 'Working...';
 }
