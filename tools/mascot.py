@@ -194,6 +194,9 @@ def main():
     # Launcher and store icons: her head on a red rounded square, so it shows on dark screens.
     backed(head, 1, 25).save(f"{out}/menu_icon.png")
     backed(head, 1, 25, bw=True).save(f"{out}/menu_icon~bw.png")
+    # The Hermes chat screen's header: her head, no backing (it sits on the red header).
+    render(head, 2, (36, 30)).save(f"{out}/chat_head.png")
+    render(head, 2, (36, 30), bw=True).save(f"{out}/chat_head~bw.png")
     os.makedirs("store", exist_ok=True)
     backed(head, 7, 144).save("store/icon-144.png")
     backed(head, 2, 48).save("store/icon-48.png")

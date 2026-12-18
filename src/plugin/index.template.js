@@ -32,10 +32,10 @@ function friendlyTime(iso) {
 
 // One POST. { ok, id } on success; { ok: false, retry, code, message } otherwise.
 // retry is true only when the post never reached Discord (no connection), so queuing can't double-send.
-async function rawPost(content) {
+async function rawPost(content, threadId) {
   var res;
   try {
-    res = await fetch(WEBHOOK + '?wait=true', {
+    res = await fetch(WEBHOOK + '?wait=true' + (threadId ? '&thread_id=' + encodeURIComponent(threadId) : ''), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content: content.slice(0, MAX), allowed_mentions: { parse: [] } })
@@ -111,6 +111,11 @@ async function run(req) {
   if (req.action === 'send_to_agent') {
     var msg = clean(a.message);
     if (!msg) return { ok: false, code: 'INVALID_ARGS', message: 'Nothing to send.' };
+    if (a.thread_id) {
+      // A follow-up in a conversation: straight into its thread, no queue (it needs an answer now).
+      var f = await rawPost(msg, String(a.thread_id));
+      return f.ok ? { ok: true, text: 'Sent to Hermes', id: f.id } : f;
+    }
     return done(await post('hermes ' + msg), 'Sent to Hermes');
   }
   if (req.action === 'create_note') {

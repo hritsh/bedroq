@@ -74,6 +74,14 @@ bool comm_listen(bool listening) {
   return app_message_outbox_send() == APP_MSG_OK;
 }
 
+bool comm_send_followup(const char *text, int32_t request_id) {
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
+  dict_write_cstring(iter, MESSAGE_KEY_FOLLOWUP, text);
+  dict_write_int32(iter, MESSAGE_KEY_REQ_ID, request_id);
+  return app_message_outbox_send() == APP_MSG_OK;
+}
+
 // Select on a message's "Send?" screen: the phone sends the message it is holding for this request.
 bool comm_confirm_send(int32_t request_id) {
   DictionaryIterator *iter;
@@ -239,6 +247,17 @@ static void prv_inbox(DictionaryIterator *iter, void *ctx) {
 
   if (!dict_find(iter, MESSAGE_KEY_REQ_ID)) return;
   int32_t request_id = prv_int(iter, MESSAGE_KEY_REQ_ID, -1);
+  Tuple *chat = dict_find(iter, MESSAGE_KEY_CHAT);
+  if (chat) {
+    // 1: Hermes answered home's question (the question is in RESULT_DETAIL). 2: a follow-up's answer.
+    int kind = (int)prv_int(iter, MESSAGE_KEY_CHAT, 0);
+    if (kind == 1) {
+      home_handle_chat(request_id, prv_string(iter, MESSAGE_KEY_RESULT_DETAIL), prv_string(iter, MESSAGE_KEY_REPLY));
+    } else {
+      chat_handle_answer(request_id, (int)prv_int(iter, MESSAGE_KEY_RESULT_OK, 0), prv_string(iter, MESSAGE_KEY_REPLY));
+    }
+    return;
+  }
   if (dict_find(iter, MESSAGE_KEY_CLOCK_KIND)) {
     home_handle_clock(request_id,
                       (int)prv_int(iter, MESSAGE_KEY_CLOCK_KIND, 0),
@@ -274,7 +293,7 @@ static void prv_init(void) {
   wakeup_service_subscribe(prv_wakeup);
   app_message_register_inbox_received(prv_inbox);
   // The outbox carries the whole timer, alarm and reminder list for the timeline pins.
-  app_message_open(1024, sizeof("PINS") + CLOCK_MAX_ITEMS * (CLOCK_TEXT_LEN + 32) + 64);
+  app_message_open(1536, sizeof("PINS") + CLOCK_MAX_ITEMS * (CLOCK_TEXT_LEN + 32) + 64);
   s_comm_open = true;
   // Bring the phone's pins up to date with whatever changed while it wasn't listening.
   clock_changed();

@@ -18,6 +18,7 @@ var NUDGE_MS = 30000; // the watch gives up on a request after 45s of silence; t
 var LAST_KEY = 'bedroq.lastPost';
 var HISTORY_KEY = 'bedroq.replies';
 var HISTORY_MAX = 20;
+var CHAT_KEY = 'bedroq.chat'; // the conversation the chat screen shows: { thread, at }
 
 function enabled() {
   return !!(secrets.readToken && secrets.hermesBotId);
@@ -68,14 +69,18 @@ function remember(question, answer) {
 // and gone quiet, then call show(headline, body). Returns false when it can't wait (no reader
 // bot, no message id), so the caller shows "Sent" instead. While waiting, stillWaiting() is called
 // every NUDGE_MS; gaveUp() if Hermes stays silent past GIVE_UP_MS.
-function awaitReply(res, question, show, log, stillWaiting, gaveUp) {
+// thread: a follow-up's conversation; only Hermes's messages after the follow-up count.
+function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
   if (!enabled()) return false;
-  var id = postedId(res);
-  if (!id) return false;
+  var posted = postedId(res);
+  if (!posted) return false;
+  var id = thread || posted;
+  var after = thread ? '&after=' + posted : '';
+  if (!thread) localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: posted, at: Date.now() }));
   var started = Date.now(), nudged = started;
   var parts = {}, lastNew = 0;
   function tick() {
-    get('/channels/' + id + '/messages?limit=20', function (status, list) {
+    get('/channels/' + id + '/messages?limit=20' + after, function (status, list) {
       if (status === 200 && list && list.length) {
         list.forEach(function (m) {
           if (m.author && m.author.id === secrets.hermesBotId && m.content && !parts[m.id]) {
@@ -105,6 +110,21 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp) {
   return true;
 }
 
+// A follow-up said on the chat screen: post it in the conversation's thread and wait for Hermes.
+// answer(ok, text) is called once.
+function followUp(text, answer, log) {
+  var chat = null;
+  try { chat = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null'); } catch (e) {}
+  if (!chat || !chat.thread || !Pebble.invokeAction) { answer(0, 'No conversation to follow up. Ask from the home screen.'); return; }
+  Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: text, thread_id: chat.thread } })
+    .then(function (res) {
+      if (!res || !res.ok) { answer(0, (res && res.message) || 'Couldn\'t send it.'); return; }
+      var waiting = awaitReply(res, text, function (h, body) { answer(1, body); }, log, null,
+        function () { answer(0, 'No answer yet. It will be in Discord #watch.'); }, chat.thread);
+      if (!waiting) answer(0, 'Sent, but can\'t read the answer here.');
+    }, function () { answer(0, 'Couldn\'t reach the Hermes plugin.'); });
+}
+
 // Send whatever the plugin queued while the phone was offline.
 function flushQueue(log) {
   if (!Pebble.invokeAction) return;
@@ -114,4 +134,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

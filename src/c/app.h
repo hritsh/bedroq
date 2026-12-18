@@ -31,6 +31,8 @@ GColor theme_accent(void);
 // Phone link (main.c).
 bool comm_send_transcript(const char *text, int32_t request_id, bool done_listening);
 bool comm_confirm_send(int32_t request_id);
+// A follow-up said on the chat screen: the phone posts it in the conversation's thread.
+bool comm_send_followup(const char *text, int32_t request_id);
 // Asks the phone to turn Quiet Time on (true) or put it back (false).
 bool comm_listen(bool listening);
 
@@ -53,6 +55,13 @@ void home_transcript_dropped(void);
 void home_talk(void);
 // The phone has turned Quiet Time on: start listening.
 void home_quiet_ready(void);
+// Hermes answered the question home is waiting on: open the chat screen with it.
+void home_handle_chat(int32_t request_id, const char *question, const char *answer);
+
+// Bedroq: the Hermes chat screen (chat.c).
+void chat_window_open(const char *question, const char *answer);
+// ok 0: a failure to show in place of the answer.
+void chat_handle_answer(int32_t request_id, int ok, const char *text);
 
 // Bedroq: notes saved from the watch, kept on it (notes.c).
 void notes_init(void);

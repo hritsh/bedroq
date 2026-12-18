@@ -541,6 +541,13 @@ void home_handle_result(int32_t request_id, int ok, const char *text, const char
   prv_finish(ok == 1, text, detail && detail[0] ? detail : s_sub_text);
 }
 
+void home_handle_chat(int32_t request_id, const char *question, const char *answer) {
+  if (!s_window || request_id != s_request_id || !s_waiting) return;
+  s_quick = false;
+  prv_finish(true, "Hermes", "");
+  chat_window_open(question, answer);
+}
+
 void home_send_text(const char *text) {
   if (!s_window || s_waiting || !text || !text[0]) return;
   prv_send(text);

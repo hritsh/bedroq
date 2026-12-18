@@ -16,6 +16,8 @@ static ScrollLayer *s_scroll;
 static BitmapLayer *s_sprite;
 static TextLayer *s_headline;
 static TextLayer *s_body;
+// Bedroq: two-tone. The sprite and headline sit on the theme colour; the words on white.
+static Layer *s_paper;
 static char s_headline_text[HEADLINE_LEN];
 static char s_body_text[BODY_LEN];
 typedef enum { CheckNone = 0, CheckMessage, CheckTranscript } Check;
@@ -31,6 +33,17 @@ static ActionBarLayer *s_bar;
 static GBitmap *s_icon_send;
 static char s_count_text[24];
 #define COUNT_H 26
+
+static void prv_paper_update(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+#if !defined(PBL_COLOR)
+  // Black and white: the page is white already, so a rule marks where the words start.
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(0, 0, b.size.w, 2), 0, GCornerNone);
+#endif
+}
 
 static GFont prv_body_font(void) {
   return fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
@@ -207,6 +220,8 @@ static void prv_load(Window *window) {
 
   int body_top = head_box.origin.y + head_box.size.h + 2;
   if (!stacked && body_top < top + size.h + 4) body_top = top + size.h + 4;
+  int paper_top = body_top - 2;
+  body_top += 4;
   GFont body_font = prv_body_font();
   GRect body_box = GRect(PAD, body_top, width - PAD - (check ? PBL_IF_ROUND_ELSE(2, PAD) : PAD), 2000);
   GSize body = graphics_text_layout_get_content_size(s_body_text, body_font, body_box,
@@ -218,13 +233,16 @@ static void prv_load(Window *window) {
   text_layer_set_font(s_body, body_font);
   text_layer_set_text_alignment(s_body, PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
   text_layer_set_background_color(s_body, GColorClear);
-  text_layer_set_text_color(s_body, theme_text());
-  scroll_layer_add_child(s_scroll, text_layer_get_layer(s_body));
+  text_layer_set_text_color(s_body, GColorBlack);
 
   // Room under the words for the count strip, so the last line can scroll clear of it; a check
   // that already fits doesn't scroll at all.
   int content_h = body_box.origin.y + body_box.size.h + PBL_IF_ROUND_ELSE(30, 8) + (s_check ? COUNT_H : 0);
   if (content_h < bounds.size.h) content_h = bounds.size.h;
+  s_paper = layer_create(GRect(0, paper_top, width, content_h - paper_top));
+  layer_set_update_proc(s_paper, prv_paper_update);
+  scroll_layer_add_child(s_scroll, s_paper);
+  scroll_layer_add_child(s_scroll, text_layer_get_layer(s_body));
   scroll_layer_set_content_size(s_scroll, GSize(width, content_h));
   layer_add_child(root, scroll_layer_get_layer(s_scroll));
 
@@ -247,6 +265,8 @@ static void prv_unload(Window *window) {
   if (s_count) text_layer_destroy(s_count);
   s_count = NULL;
   text_layer_destroy(s_body);
+  if (s_paper) layer_destroy(s_paper);
+  s_paper = NULL;
   text_layer_destroy(s_headline);
   if (s_sprite) bitmap_layer_destroy(s_sprite);
   s_sprite = NULL;

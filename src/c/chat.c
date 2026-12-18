@@ -1,0 +1,268 @@
+// Bedroq: the Hermes chat screen. A red header with the name over a white page of bubbles:
+// what you said on the right, Hermes on the left. Select asks a follow-up by voice; the phone
+// posts it in the same Discord thread, so Hermes keeps the conversation. Up and Down scroll,
+// Back leaves (the conversation is kept until a new question starts another).
+#include "app.h"
+
+#define CHAT_MAX 6
+#define CHAT_LEN 1000
+#define HEADER_H PBL_IF_ROUND_ELSE(50, 34)
+#define SIDE PBL_IF_ROUND_ELSE(22, 6)
+#define BUBBLE_PAD 5
+#define GAP 6
+#define WAIT_MS 170000  // the phone gives up at 150s and says so; this covers a lost phone
+
+typedef struct {
+  bool mine;
+  bool status;  // "Thinking..." or a failure: grey, italic-ish, replaced by the answer
+  char text[CHAT_LEN];
+} ChatLine;
+
+static Window *s_window;
+static TextLayer *s_title;
+static BitmapLayer *s_head;
+static GBitmap *s_head_bmp;
+static ScrollLayer *s_scroll;
+static Layer *s_page;
+static DictationSession *s_dictation;
+static AppTimer *s_wait_timer;
+static ChatLine s_lines[CHAT_MAX];
+static int s_count;
+static int32_t s_request_id = 1000000;  // apart from home's ids
+static bool s_waiting;
+
+static GFont prv_font(bool mine) {
+  return fonts_get_system_font(mine ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_24_BOLD);
+}
+
+static int prv_width(void) {
+  return s_window ? layer_get_bounds(window_get_root_layer(s_window)).size.w : 144;
+}
+
+// The box a line's words take, before the bubble's padding.
+static GSize prv_text_size(const ChatLine *line, int max_w) {
+  GSize s = graphics_text_layout_get_content_size(line->text, prv_font(line->mine),
+                                                  GRect(0, 0, max_w, 4000),
+                                                  GTextOverflowModeWordWrap, GTextAlignmentLeft);
+  return GSize(s.w + 2, s.h + 4);
+}
+
+static int prv_max_text_w(const ChatLine *line) {
+  int w = prv_width() - 2 * SIDE - 2 * BUBBLE_PAD;
+  return line->mine ? w * 5 / 6 : w;
+}
+
+static int prv_hint_h(void) { return s_waiting ? 0 : 26; }
+
+static int prv_content_h(void) {
+  int y = GAP;
+  for (int i = 0; i < s_count; i++) {
+    y += prv_text_size(&s_lines[i], prv_max_text_w(&s_lines[i])).h + 2 * BUBBLE_PAD + GAP;
+  }
+  return y + prv_hint_h() + PBL_IF_ROUND_ELSE(30, 4);
+}
+
+static void prv_page_update(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+#if !defined(PBL_COLOR)
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(0, 0, b.size.w, 2), 0, GCornerNone);
+#endif
+  int w = b.size.w;
+  int y = GAP;
+  for (int i = 0; i < s_count; i++) {
+    ChatLine *line = &s_lines[i];
+    GSize t = prv_text_size(line, prv_max_text_w(line));
+    int bw = t.w + 2 * BUBBLE_PAD, bh = t.h + 2 * BUBBLE_PAD;
+    int x = line->mine ? w - SIDE - bw : SIDE;
+    GRect bubble = GRect(x, y, bw, bh);
+    GColor fg;
+    if (line->mine) {
+      graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(THEME_BG, GColorBlack));
+      graphics_fill_rect(ctx, bubble, 8, GCornersAll);
+      fg = GColorWhite;
+    } else if (line->status) {
+      fg = PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack);
+    } else {
+#if defined(PBL_COLOR)
+      graphics_context_set_fill_color(ctx, GColorLightGray);
+      graphics_fill_rect(ctx, bubble, 8, GCornersAll);
+#else
+      graphics_context_set_stroke_color(ctx, GColorBlack);
+      graphics_draw_round_rect(ctx, bubble, 8);
+#endif
+      fg = GColorBlack;
+    }
+    graphics_context_set_text_color(ctx, fg);
+    graphics_draw_text(ctx, line->text, prv_font(line->mine),
+                       GRect(x + BUBBLE_PAD, y + BUBBLE_PAD - 3, t.w, t.h + 4),
+                       GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
+    y += bh + GAP;
+  }
+  if (!s_waiting) {
+    graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+    graphics_draw_text(ctx, "Select: ask a follow-up", fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(0, y, w, 20), GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentCenter, NULL);
+  }
+}
+
+// Lays the page out again and shows the start of the newest line (or as much as fits).
+static void prv_relayout(void) {
+  if (!s_window) return;
+  int w = prv_width();
+  int h = prv_content_h();
+  GRect view = layer_get_bounds(scroll_layer_get_layer(s_scroll));
+  if (h < view.size.h) h = view.size.h;
+  layer_set_frame(s_page, GRect(0, 0, w, h));
+  scroll_layer_set_content_size(s_scroll, GSize(w, h));
+  int last_top = GAP;
+  for (int i = 0; i < s_count - 1; i++) {
+    last_top += prv_text_size(&s_lines[i], prv_max_text_w(&s_lines[i])).h + 2 * BUBBLE_PAD + GAP;
+  }
+  int offset = last_top - GAP;
+  if (offset > h - view.size.h) offset = h - view.size.h;
+  if (offset < 0) offset = 0;
+  scroll_layer_set_content_offset(s_scroll, GPoint(0, -offset), true);
+  layer_mark_dirty(s_page);
+}
+
+static void prv_add(bool mine, bool status, const char *text) {
+  if (s_count && s_lines[s_count - 1].status) s_count--;  // the answer replaces "Thinking..."
+  if (s_count == CHAT_MAX) {
+    memmove(&s_lines[0], &s_lines[1], sizeof(ChatLine) * (CHAT_MAX - 1));
+    s_count--;
+  }
+  ChatLine *line = &s_lines[s_count++];
+  line->mine = mine;
+  line->status = status;
+  snprintf(line->text, sizeof(line->text), "%s", text && text[0] ? text : " ");
+  prv_relayout();
+}
+
+static void prv_cancel_wait(void) {
+  if (s_wait_timer) app_timer_cancel(s_wait_timer);
+  s_wait_timer = NULL;
+}
+
+static void prv_gave_up(void *ctx) {
+  s_wait_timer = NULL;
+  if (!s_waiting) return;
+  s_waiting = false;
+  s_request_id++;
+  prv_add(false, true, "No answer from the phone. It may be in Discord #watch.");
+  vibes_double_pulse();
+}
+
+static void prv_dictation_cb(DictationSession *session, DictationSessionStatus status,
+                             char *transcription, void *ctx) {
+  if (status != DictationSessionStatusSuccess || !transcription || !transcription[0]) {
+    if (status == DictationSessionStatusFailureNoSpeechDetected) {
+      prv_add(false, true, "Didn't catch that. Select to try again.");
+    } else if (status == DictationSessionStatusFailureConnectivityError ||
+               status == DictationSessionStatusFailureDisabled) {
+      prv_add(false, true, "Can't listen right now.");
+    }
+    return;
+  }
+  s_request_id++;
+  prv_add(true, false, transcription);
+  if (!comm_send_followup(transcription, s_request_id)) {
+    prv_add(false, true, "Couldn't reach the phone.");
+    return;
+  }
+  s_waiting = true;
+  prv_add(false, true, "Thinking...");
+  prv_cancel_wait();
+  s_wait_timer = app_timer_register(WAIT_MS, prv_gave_up, NULL);
+}
+
+static void prv_select(ClickRecognizerRef rec, void *ctx) {
+  if (s_waiting || !s_dictation) return;
+  dictation_session_start(s_dictation);
+}
+
+static void prv_click_config(void *ctx) {
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_select);
+}
+
+static void prv_load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  GRect bounds = layer_get_bounds(root);
+
+  // Header: her head and the name. Colour watches put it on the theme red; black and white ones
+  // on white with a rule under it, so the black hair still shows.
+  s_head_bmp = gbitmap_create_with_resource(RESOURCE_ID_CHAT_HEAD);
+  int title_w = 80;
+#if defined(PBL_ROUND)
+  int head_x = (bounds.size.w - 36 - 4 - title_w) / 2, head_y = 14;
+#else
+  int head_x = 4, head_y = 2;
+#endif
+  s_head = bitmap_layer_create(GRect(head_x, head_y, 36, 30));
+  bitmap_layer_set_bitmap(s_head, s_head_bmp);
+  bitmap_layer_set_compositing_mode(s_head, GCompOpSet);
+  layer_add_child(root, bitmap_layer_get_layer(s_head));
+  s_title = text_layer_create(GRect(head_x + 40, head_y - 1, title_w, 30));
+  text_layer_set_text(s_title, "Hermes");
+  text_layer_set_font(s_title, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+  text_layer_set_background_color(s_title, GColorClear);
+  text_layer_set_text_color(s_title, PBL_IF_COLOR_ELSE(theme_text(), GColorBlack));
+  layer_add_child(root, text_layer_get_layer(s_title));
+
+  s_scroll = scroll_layer_create(GRect(0, HEADER_H, bounds.size.w, bounds.size.h - HEADER_H));
+  scroll_layer_set_shadow_hidden(s_scroll, true);
+  scroll_layer_set_click_config_onto_window(s_scroll, window);
+  scroll_layer_set_callbacks(s_scroll, (ScrollLayerCallbacks){ .click_config_provider = prv_click_config });
+  s_page = layer_create(GRect(0, 0, bounds.size.w, bounds.size.h - HEADER_H));
+  layer_set_update_proc(s_page, prv_page_update);
+  scroll_layer_add_child(s_scroll, s_page);
+  layer_add_child(root, scroll_layer_get_layer(s_scroll));
+
+  s_dictation = dictation_session_create(512, prv_dictation_cb, NULL);
+  if (s_dictation) {
+    dictation_session_enable_confirmation(s_dictation, false);
+    dictation_session_enable_error_dialogs(s_dictation, false);
+  }
+  prv_relayout();
+}
+
+static void prv_unload(Window *window) {
+  if (s_dictation) dictation_session_destroy(s_dictation);
+  s_dictation = NULL;
+  layer_destroy(s_page);
+  scroll_layer_destroy(s_scroll);
+  text_layer_destroy(s_title);
+  bitmap_layer_destroy(s_head);
+  gbitmap_destroy(s_head_bmp);
+  window_destroy(s_window);
+  s_window = NULL;
+  // A late answer still lands in the conversation for next time; nothing is waiting on screen.
+}
+
+void chat_window_open(const char *question, const char *answer) {
+  prv_cancel_wait();
+  s_waiting = false;
+  s_count = 0;
+  if (question && question[0]) prv_add(true, false, question);
+  prv_add(false, false, answer);
+  if (s_window) {
+    prv_relayout();
+    return;
+  }
+  s_window = window_create();
+  // The header colour; the page under it is white.
+  window_set_background_color(s_window, PBL_IF_COLOR_ELSE(theme_bg(), GColorWhite));
+  window_set_window_handlers(s_window, (WindowHandlers){ .load = prv_load, .unload = prv_unload });
+  window_stack_push(s_window, true);
+}
+
+void chat_handle_answer(int32_t request_id, int ok, const char *text) {
+  if (request_id != s_request_id || !s_waiting) return;
+  s_waiting = false;
+  prv_cancel_wait();
+  prv_add(false, !ok, text);
+  if (ok) vibes_short_pulse(); else vibes_double_pulse();
+}

@@ -315,6 +315,13 @@ function reply(requestId, headline, body) {
   send({ REQ_ID: requestId, RESULT_OK: 1, RESULT_TEXT: clip(headline, 60), RESULT_DETAIL: '', REPLY: clip(body || ' ', 500) });
 }
 
+// Bedroq chat screen. kind 1: open it with question and answer; 2: a follow-up's answer.
+function chat(requestId, kind, ok, question, body) {
+  var msg = { REQ_ID: requestId, CHAT: kind, RESULT_OK: ok, RESULT_TEXT: 'Hermes', REPLY: clip(body || ' ', 1000) };
+  if (kind === 1) msg.RESULT_DETAIL = clip(question, 200);
+  send(msg);
+}
+
 function clip(text, max) {
   text = String(text || '');
   return text.length > max ? text.slice(0, max - 1) + '…' : text;
@@ -568,7 +575,7 @@ function attemptAgent(agent, message, requestId, retries) {
         var sent = hermes.isSelf(agent) && res.text ? res.text : 'Sent to ' + agent.name;
         // Our own plugin: keep the watch waiting (status 2) until Hermes answers in Discord.
         var waiting = hermes.isSelf(agent) && hermes.awaitReply(res, message,
-          function (headline, body) { reply(requestId, headline, body); }, log,
+          function (headline, body) { chat(requestId, 1, 1, message, body); }, log,
           function () { result(requestId, 2, 'Hermes is thinking...', quoted); },
           function () { result(requestId, 1, sent, 'No answer yet. It will be in Discord #watch.'); });
         result(requestId, waiting ? 2 : 1, waiting ? 'Hermes is thinking...' : sent, quoted);
@@ -1046,6 +1053,12 @@ Pebble.addEventListener('appmessage', function (e) {
   }
   if (payload.PINS !== undefined) {
     syncPins(String(payload.PINS));
+  }
+  if (payload.FOLLOWUP !== undefined) {
+    var followId = payload.REQ_ID | 0;
+    log('follow-up: ' + payload.FOLLOWUP);
+    hermes.followUp(String(payload.FOLLOWUP), function (ok, text) { chat(followId, 2, ok, '', text); }, log);
+    return;
   }
   if (payload.CONFIRM_SEND !== undefined) {
     confirmMessage(payload.CONFIRM_SEND | 0);
