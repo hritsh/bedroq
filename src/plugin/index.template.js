@@ -123,7 +123,9 @@ async function run(req) {
     if (!title) return { ok: false, code: 'INVALID_ARGS', message: 'Empty reminder.' };
     if (a.due_iso) {
       var tz = a.timezone ? ' (' + a.timezone + ')' : '';
-      return done(await post('remind me to ' + title + ' at ' + a.due_iso + tz), 'Reminder for ' + friendlyTime(a.due_iso));
+      // "(rings on watch)": watch-capture only lists it; the watch does the ringing, so no Hermes ping.
+      var mark = a.rings_on_watch ? ' (rings on watch)' : '';
+      return done(await post('remind me to ' + title + ' at ' + a.due_iso + tz + mark), 'Reminder for ' + friendlyTime(a.due_iso));
     }
     return done(await post('remind me to ' + title), 'Added to reminders');
   }

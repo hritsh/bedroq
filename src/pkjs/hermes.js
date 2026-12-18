@@ -14,6 +14,7 @@ var API = 'https://discord.com/api/v10';
 var POLL_MS = 2500;
 var GIVE_UP_MS = 150000; // Hermes runs that take longer are read in Discord
 var SETTLE_MS = 5000; // Hermes may split a long answer; wait this long after the last part
+var NUDGE_MS = 30000; // the watch gives up on a request after 45s of silence; tell it we're still here
 var LAST_KEY = 'bedroq.lastPost';
 var HISTORY_KEY = 'bedroq.replies';
 var HISTORY_MAX = 20;
@@ -64,12 +65,14 @@ function remember(question, answer) {
 }
 
 // Discord threads started from a message share its id. Poll the thread until Hermes has answered
-// and gone quiet, then call show(headline, body).
-function awaitReply(res, question, show, log) {
-  if (!enabled()) return;
+// and gone quiet, then call show(headline, body). Returns false when it can't wait (no reader
+// bot, no message id), so the caller shows "Sent" instead. While waiting, stillWaiting() is called
+// every NUDGE_MS; gaveUp() if Hermes stays silent past GIVE_UP_MS.
+function awaitReply(res, question, show, log, stillWaiting, gaveUp) {
+  if (!enabled()) return false;
   var id = postedId(res);
-  if (!id) return;
-  var started = Date.now();
+  if (!id) return false;
+  var started = Date.now(), nudged = started;
   var parts = {}, lastNew = 0;
   function tick() {
     get('/channels/' + id + '/messages?limit=20', function (status, list) {
@@ -91,12 +94,15 @@ function awaitReply(res, question, show, log) {
       }
       if (Date.now() - started > GIVE_UP_MS) {
         if (log) log('Hermes reply: none after ' + Math.round(GIVE_UP_MS / 1000) + 's (status ' + status + ')');
+        if (gaveUp) gaveUp();
         return;
       }
+      if (stillWaiting && Date.now() - nudged >= NUDGE_MS) { nudged = Date.now(); stillWaiting(); }
       setTimeout(tick, POLL_MS);
     });
   }
   setTimeout(tick, POLL_MS);
+  return true;
 }
 
 // Send whatever the plugin queued while the phone was offline.

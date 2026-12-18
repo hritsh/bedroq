@@ -801,3 +801,25 @@ test('Bedroq: a note that fails to save is not kept on the watch', async () => {
   await tick();
   assert.ok(!h.sent.some((m) => 'NOTE_SAVED' in m));
 });
+
+test('Bedroq: a timed reminder for a reminders app also rings on the watch', async () => {
+  const calls = [];
+  const h = host(PLUGINS.concat([TODOIST]), (a) => { calls.push(a); return Promise.resolve({ ok: true }); });
+  h.listeners.configmessage({ data: { type: 'set', reminderPlugin: TODOIST.uuid }, respond: () => {} });
+  h.listeners.appmessage({ payload: { TRANSCRIPT: 'remind me to call Mom in 2 hours', REQ_ID: 72 } });
+  await tick();
+  assert.equal(calls[0].action, 'create_reminder');
+  assert.equal(calls[0].args.rings_on_watch, undefined); // only Bedroq's own plugin gets the flag
+  const clock = h.sent.find((m) => m.REQ_ID === 72 && m.CLOCK_KIND !== undefined);
+  assert.ok(clock, JSON.stringify(h.sent));
+  assert.equal(clock.CLOCK_LABEL, 'Call Mom');
+  assert.ok(Math.abs(clock.CLOCK_TIME * 1000 - (Date.now() + 2 * 3600 * 1000)) < 61000);
+});
+
+test('Bedroq: a timed reminder still rings on the watch when the app fails', async () => {
+  const h = host(PLUGINS.concat([TODOIST]), () => Promise.resolve({ ok: false, code: 'UNKNOWN' }));
+  h.listeners.configmessage({ data: { type: 'set', reminderPlugin: TODOIST.uuid }, respond: () => {} });
+  h.listeners.appmessage({ payload: { TRANSCRIPT: 'remind me to stretch in 20 minutes', REQ_ID: 73 } });
+  await tick();
+  assert.ok(h.sent.some((m) => m.REQ_ID === 73 && m.CLOCK_KIND !== undefined));
+});

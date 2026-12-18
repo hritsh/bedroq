@@ -96,3 +96,9 @@ test('empty input is refused', async () => {
   assert.equal((await plugin.run({ action: 'create_note', args: { text: '   ' } })).code, 'INVALID_ARGS');
   assert.equal((await plugin.run({ action: 'nope', args: {} })).code, 'PLUGIN_UNAVAILABLE');
 });
+
+test('a reminder that rings on the watch is marked so Hermes does not ping too', async () => {
+  const { plugin, posts } = load(ok('9'));
+  await plugin.run({ action: 'create_reminder', args: { title: 'stretch', due_iso: '2026-12-18T18:00:00+04:00', rings_on_watch: true } });
+  assert.equal(posts[0], 'remind me to stretch at 2026-12-18T18:00:00+04:00 (rings on watch)');
+});

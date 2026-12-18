@@ -426,9 +426,14 @@ function indexAsk(text, requestId) {
       return true;
     }
     var when = built.at ? prefs.time(built.at) + (built.at.toDateString() === new Date().toDateString() ? '' : ', ' + built.at.toDateString().slice(0, 10)) : r.when;
+    // Bedroq: a reminder with a time also rings on the watch (and shows in its Reminders list);
+    // the app picked in settings keeps a copy. Bedroq's own plugin then skips Hermes's ping.
+    var ringsOnWatch = !!(r.when && destinations.due(r.when, new Date()));
+    if (ringsOnWatch && hermes.isSelf(rd)) built.args.rings_on_watch = true;
     runAction({ name: rd.name, plugin: rd.uuid, action: 'create_reminder', args: built.args,
       working: 'Setting the reminder...', done: 'Reminder set in ' + rd.name,
-      detail: '"' + clip(r.message, 100) + '"' + (when ? ', ' + when : '') }, requestId);
+      detail: '"' + clip(r.message, 100) + '"' + (when ? ', ' + when : ''),
+      alsoWatch: ringsOnWatch ? r : null }, requestId);
     return true;
   }
   var ld = enabled('lists') ? listDest() : null;
@@ -559,10 +564,14 @@ function attemptAgent(agent, message, requestId, retries) {
       finished = true;
       noteTry(res);
       if (res && res.ok) {
-        result(requestId, 1, hermes.isSelf(agent) && res.text ? res.text : 'Sent to ' + agent.name, '"' + message + '"');
-        if (hermes.isSelf(agent)) {
-          hermes.awaitReply(res, message, function (headline, body) { reply(requestId, headline, body); }, log);
-        }
+        var quoted = '"' + message + '"';
+        var sent = hermes.isSelf(agent) && res.text ? res.text : 'Sent to ' + agent.name;
+        // Our own plugin: keep the watch waiting (status 2) until Hermes answers in Discord.
+        var waiting = hermes.isSelf(agent) && hermes.awaitReply(res, message,
+          function (headline, body) { reply(requestId, headline, body); }, log,
+          function () { result(requestId, 2, 'Hermes is thinking...', quoted); },
+          function () { result(requestId, 1, sent, 'No answer yet. It will be in Discord #watch.'); });
+        result(requestId, waiting ? 2 : 1, waiting ? 'Hermes is thinking...' : sent, quoted);
       } else if (res && res.code === 'PLUGIN_UNAVAILABLE' && retries < AGENT_RETRY.tries) {
         result(requestId, 2, 'Retrying ' + agent.name + ' (' + (retries + 1) + ' of ' + AGENT_RETRY.tries + ')...', res.message || '');
         var delays = AGENT_RETRY.delaysMs || [];
@@ -594,15 +603,21 @@ function runAction(entry, requestId) {
           (res && res.message ? ' (' + res.message + ')' : '') + ', ' + networkWords());
       }
       if (res && res.ok) {
-        result(requestId, 1, res.text && hermes.isSelf({ uuid: entry.plugin }) ? res.text : entry.done, entry.detail || '');
+        // Bedroq: a timed reminder also goes on the watch; its "Reminder set" is the answer.
+        if (entry.alsoWatch) watchReminder(entry.alsoWatch, requestId);
+        else result(requestId, 1, res.text && hermes.isSelf({ uuid: entry.plugin }) ? res.text : entry.done, entry.detail || '');
         // Bedroq: keep the note on the watch too (its Notes list).
         if (entry.note) send({ NOTE_SAVED: clip(entry.note, 159) });
+      } else if (entry.alsoWatch) {
+        // The app didn't take it, but it still rings on the watch.
+        watchReminder(entry.alsoWatch, requestId);
       } else {
         var why = explain({ name: entry.name }, res || {});
         result(requestId, 0, why[0], why[1]);
       }
     }, function (err) {
-      result(requestId, 0, entry.name + ' failed', String((err && err.message) || err || ''));
+      if (entry.alsoWatch) watchReminder(entry.alsoWatch, requestId);
+      else result(requestId, 0, entry.name + ' failed', String((err && err.message) || err || ''));
     });
 }
 
