@@ -25,7 +25,6 @@ static BitmapLayer *s_head;
 static GBitmap *s_head_bmp;
 static ScrollLayer *s_scroll;
 static Layer *s_page;
-static DictationSession *s_dictation;
 static AppTimer *s_wait_timer;
 static ChatLine s_lines[CHAT_MAX];
 static int s_count;
@@ -211,8 +210,7 @@ static void prv_try_send(void *ctx) {
   vibes_double_pulse();
 }
 
-static void prv_dictation_cb(DictationSession *session, DictationSessionStatus status,
-                             char *transcription, void *ctx) {
+void chat_dictation_done(DictationSessionStatus status, char *transcription) {
   if (status != DictationSessionStatusSuccess || !transcription || !transcription[0]) {
     if (status == DictationSessionStatusFailureNoSpeechDetected) {
       prv_add(false, true, "Didn't catch that. Select to try again.");
@@ -238,8 +236,8 @@ static void prv_dictation_cb(DictationSession *session, DictationSessionStatus s
 }
 
 static void prv_select(ClickRecognizerRef rec, void *ctx) {
-  if (s_waiting || !s_dictation) return;
-  dictation_session_start(s_dictation);
+  if (s_waiting) return;
+  if (!home_dictate_for_chat()) prv_add(false, true, "Can't listen right now.");
 }
 
 static void prv_click_config(void *ctx) {
@@ -279,17 +277,10 @@ static void prv_load(Window *window) {
   scroll_layer_add_child(s_scroll, s_page);
   layer_add_child(root, scroll_layer_get_layer(s_scroll));
 
-  s_dictation = dictation_session_create(512, prv_dictation_cb, NULL);
-  if (s_dictation) {
-    dictation_session_enable_confirmation(s_dictation, false);
-    dictation_session_enable_error_dialogs(s_dictation, false);
-  }
   prv_relayout();
 }
 
 static void prv_unload(Window *window) {
-  if (s_dictation) dictation_session_destroy(s_dictation);
-  s_dictation = NULL;
   layer_destroy(s_page);
   scroll_layer_destroy(s_scroll);
   text_layer_destroy(s_title);

@@ -63,6 +63,9 @@ void home_handle_chat(int32_t request_id, const char *question, const char *answ
 void chat_window_open(const char *question, const char *answer);
 // ok 0: a failure to show in place of the answer.
 void chat_handle_answer(int32_t request_id, int ok, const char *text);
+// What was said for a follow-up (home owns the one dictation session).
+void chat_dictation_done(DictationSessionStatus status, char *transcription);
+bool home_dictate_for_chat(void);
 
 // Bedroq: notes saved from the watch, kept on it (notes.c).
 void notes_init(void);

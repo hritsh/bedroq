@@ -251,8 +251,29 @@ static void prv_unquiet(void) {
   prv_unquiet_retry(NULL);
 }
 
+// The chat screen borrows home's dictation session: two sessions in one app both got the
+// words, so a follow-up also went out as a new question.
+static bool s_for_chat;
+
+bool home_dictate_for_chat(void) {
+  if (!s_dictation) return false;
+  s_for_chat = true;
+  dictation_session_enable_confirmation(s_dictation, false);
+  dictation_session_enable_error_dialogs(s_dictation, false);
+  if (dictation_session_start(s_dictation) != DictationSessionStatusSuccess) {
+    s_for_chat = false;
+    return false;
+  }
+  return true;
+}
+
 static void prv_dictation_cb(DictationSession *session, DictationSessionStatus status,
                              char *transcription, void *ctx) {
+  if (s_for_chat) {
+    s_for_chat = false;
+    chat_dictation_done(status, transcription);
+    return;
+  }
   // The transcript itself tells the phone listening is over; anything else says so now.
   if (status != DictationSessionStatusSuccess) prv_unquiet();
   switch (status) {
@@ -288,6 +309,7 @@ static void prv_listen(void *ctx) {
   if (!s_dictation) return;
   dictation_session_enable_confirmation(s_dictation, false);
   dictation_session_enable_error_dialogs(s_dictation, false);
+  s_for_chat = false;
   dictation_session_start(s_dictation);
 }
 
