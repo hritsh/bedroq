@@ -125,6 +125,71 @@ function followUp(text, answer, log) {
     }, function () { answer(0, 'Couldn\'t reach the Hermes plugin.'); });
 }
 
+// ---------------------------------------------------------------- Chats
+
+var THREADS_SHOWN = 12;
+var threadList = []; // what the watch's list shows, in order: { id, title }
+
+var PREFIX = /^\s*(hermes|hermez|ask|assistant)\b[\s,:.!-]*/i;
+
+function titleOf(text) {
+  var t = String(text || '').replace(PREFIX, '').replace(/\s+/g, ' ').trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : 'Chat';
+}
+
+function whenOf(iso) {
+  var d = new Date(iso), now = new Date();
+  var h = d.getHours(), m = d.getMinutes();
+  var time = (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? 'am' : 'pm');
+  if (d.toDateString() === now.toDateString()) return 'Today ' + time;
+  var y = new Date(now.getTime() - 86400000);
+  if (d.toDateString() === y.toDateString()) return 'Yesterday ' + time;
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + d.getDate() + ' ' + time;
+}
+
+// The recent posts in #watch that have a thread, newest first. done(text): "title\twhen" lines,
+// or "!" and a problem.
+function listThreads(done) {
+  if (!enabled() || !secrets.watchChannel) { done('!Chats need the reader bot. Rebuild Bedroq.'); return; }
+  get('/channels/' + secrets.watchChannel + '/messages?limit=100', function (status, list) {
+    if (status !== 200 || !list) { done('!Couldn\'t load chats (Discord ' + status + ').'); return; }
+    threadList = [];
+    list.forEach(function (m) {
+      if (!m.thread || threadList.length >= THREADS_SHOWN) return;
+      if (/^\s*(remind me|note|save|jot|todo|task|idea|link)\b/i.test(m.content || '')) return;
+      threadList.push({ id: m.thread.id, title: titleOf(m.content), at: m.timestamp });
+    });
+    done(threadList.map(function (t) {
+      return t.title.slice(0, 46).replace(/[\t\n]/g, ' ') + '\t' + whenOf(t.at);
+    }).join('\n'));
+  });
+}
+
+// Opens chat index: it becomes the conversation follow-ups go to. done(ok, history), the history
+// as '>' (you) or '<' (Hermes) lines split by \x1f, newest kept when it must be cut.
+function openThread(index, done) {
+  var t = threadList[index];
+  if (!t) { done(0, 'That chat is gone. Back and reopen Chats.'); return; }
+  localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: t.id, at: Date.now() }));
+  get('/channels/' + t.id + '/messages?limit=50', function (status, list) {
+    if (status !== 200 || !list) { done(0, 'Couldn\'t load it (Discord ' + status + ').'); return; }
+    var lines = [];
+    list.slice().reverse().forEach(function (m) {
+      if (!m.content || (m.type !== 0 && m.type !== 19)) return;
+      var mine = !(m.author && m.author.id === secrets.hermesBotId);
+      lines.push((mine ? '>' : '<') + String(m.content).replace(/\x1f/g, ' ').slice(0, 400));
+    });
+    lines.unshift('>' + t.title.slice(0, 400));
+    var out = [], used = 0;
+    for (var i = lines.length - 1; i >= 0; i--) {
+      if (used + lines[i].length + 1 > 950 && out.length) break;
+      out.unshift(lines[i]);
+      used += lines[i].length + 1;
+    }
+    done(1, out.join('\x1f'));
+  });
+}
+
 // Send whatever the plugin queued while the phone was offline.
 function flushQueue(log) {
   if (!Pebble.invokeAction) return;
@@ -134,4 +199,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

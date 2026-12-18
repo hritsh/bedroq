@@ -1056,6 +1056,18 @@ Pebble.addEventListener('appmessage', function (e) {
   if (payload.PINS !== undefined) {
     syncPins(String(payload.PINS));
   }
+  if (payload.THREADS !== undefined) {
+    hermes.listThreads(function (text) { send({ THREADS: text || '' }); });
+    return;
+  }
+  if (payload.OPEN_THREAD !== undefined) {
+    var openId = payload.REQ_ID | 0;
+    hermes.openThread(payload.OPEN_THREAD | 0, function (ok, text) {
+      if (ok) send({ REQ_ID: openId, CHAT: 3, REPLY: text });
+      else chat(openId, 2, 0, '', text);
+    });
+    return;
+  }
   if (payload.FOLLOWUP !== undefined) {
     var followId = payload.REQ_ID | 0;
     if (followId === lastFollowUp) return; // a repeat of one already sent

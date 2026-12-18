@@ -88,6 +88,21 @@ int comm_send_followup(const char *text, int32_t request_id) {
   return r == APP_MSG_OK ? 0 : 2;
 }
 
+bool comm_request_threads(void) {
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
+  dict_write_int8(iter, MESSAGE_KEY_THREADS, 1);
+  return app_message_outbox_send() == APP_MSG_OK;
+}
+
+bool comm_open_thread(int index, int32_t request_id) {
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
+  dict_write_int32(iter, MESSAGE_KEY_OPEN_THREAD, index);
+  dict_write_int32(iter, MESSAGE_KEY_REQ_ID, request_id);
+  return app_message_outbox_send() == APP_MSG_OK;
+}
+
 // Select on a message's "Send?" screen: the phone sends the message it is holding for this request.
 bool comm_confirm_send(int32_t request_id) {
   DictionaryIterator *iter;
@@ -251,13 +266,17 @@ static void prv_inbox(DictionaryIterator *iter, void *ctx) {
   if (note && note->type == TUPLE_CSTRING) notes_add(note->value->cstring);
   if (settings_changed) home_refresh_settings();
 
+  Tuple *threads = dict_find(iter, MESSAGE_KEY_THREADS);
+  if (threads && threads->type == TUPLE_CSTRING) threads_set(threads->value->cstring);
   if (!dict_find(iter, MESSAGE_KEY_REQ_ID)) return;
   int32_t request_id = prv_int(iter, MESSAGE_KEY_REQ_ID, -1);
   Tuple *chat = dict_find(iter, MESSAGE_KEY_CHAT);
   if (chat) {
     // 1: Hermes answered home's question (the question is in RESULT_DETAIL). 2: a follow-up's answer.
     int kind = (int)prv_int(iter, MESSAGE_KEY_CHAT, 0);
-    if (kind == 1) {
+    if (kind == 3) {
+      chat_handle_history(request_id, prv_string(iter, MESSAGE_KEY_REPLY));
+    } else if (kind == 1) {
       home_handle_chat(request_id, prv_string(iter, MESSAGE_KEY_RESULT_DETAIL), prv_string(iter, MESSAGE_KEY_REPLY));
     } else {
       chat_handle_answer(request_id, (int)prv_int(iter, MESSAGE_KEY_RESULT_OK, 0), prv_string(iter, MESSAGE_KEY_REPLY));

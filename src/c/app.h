@@ -64,6 +64,14 @@ void chat_window_open(const char *question, const char *answer);
 // ok 0: a failure to show in place of the answer.
 void chat_handle_answer(int32_t request_id, int ok, const char *text);
 // What was said for a follow-up (home owns the one dictation session).
+void chat_window_open_thread(int index, const char *title);
+void chat_handle_history(int32_t request_id, const char *text);
+bool comm_open_thread(int index, int32_t request_id);
+bool comm_request_threads(void);
+// Chats (threads.c).
+void threads_list_push(void);
+void threads_refresh(void);
+void threads_set(const char *text);
 void chat_dictation_done(DictationSessionStatus status, char *transcription);
 bool home_dictate_for_chat(void);
 

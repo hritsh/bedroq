@@ -208,6 +208,36 @@ NOTES_ICON = [
 ]
 
 
+# Chats, as white line art: two overlapping speech bubbles.
+CHATS_ICON = [
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    "..WWWWWWWWWWWW...........",
+    ".W............W..........",
+    ".W............W..........",
+    ".W..W..W..W...W..........",
+    ".W............WWWWWWW....",
+    ".W............W......W...",
+    "..WWWW.WWWWWWW.......W...",
+    "....W.W.....W........W...",
+    "....WW......W..W.W.W.W...",
+    "....W.......W........W...",
+    "............W........W...",
+    ".............WWWW.WWW....",
+    ".................W.W.....",
+    "..................WW.....",
+    "...................W.....",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+    ".........................",
+]
+
+
 def backed(rows, scale, size, bw=False):
     """rows drawn at scale on a rounded red square (white on black-and-white watches)."""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -269,6 +299,9 @@ def main():
     notes = render(NOTES_ICON, 1, (25, 25))
     notes.save(f"{out}/menu_notes.png")
     notes.save(f"{out}/menu_notes~bw.png")
+    chats = render(CHATS_ICON, 1, (25, 25))
+    chats.save(f"{out}/menu_chats.png")
+    chats.save(f"{out}/menu_chats~bw.png")
     # Preview on the watch's red, at the big size.
     os.makedirs("docs", exist_ok=True)
     sheet = Image.new("RGBA", (len(FRAMES) * 121 + 70, 142), (255, 0, 0, 255))

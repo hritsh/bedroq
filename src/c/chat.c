@@ -295,6 +295,61 @@ static void prv_unload(Window *window) {
   // A late answer still lands in the conversation for next time; nothing is waiting on screen.
 }
 
+static void prv_push_window(void) {
+  if (s_window) {
+    prv_relayout();
+    return;
+  }
+  s_window = window_create();
+  window_set_background_color(s_window, PBL_IF_COLOR_ELSE(theme_bg(), GColorWhite));
+  window_set_window_handlers(s_window, (WindowHandlers){ .load = prv_load, .unload = prv_unload });
+  window_stack_push(s_window, true);
+}
+
+// Chats: open a past conversation. Its title shows while the phone fetches the history.
+void chat_window_open_thread(int index, const char *title) {
+  prv_cancel_wait();
+  s_count = 0;
+  s_request_id++;
+  prv_add(true, false, title);
+  s_waiting = true;
+  s_dots_step = 0;
+  prv_add_line(false, true, true, "");
+  if (s_dots_timer) app_timer_cancel(s_dots_timer);
+  s_dots_timer = app_timer_register(350, prv_dots_tick, NULL);
+  prv_push_window();
+  if (!comm_open_thread(index, s_request_id)) {
+    s_waiting = false;
+    prv_add(false, true, "Couldn't reach the phone. Back and try again.");
+    return;
+  }
+  s_wait_timer = app_timer_register(30000, prv_gave_up, NULL);
+}
+
+// The history: lines split by \x1f, each starting '>' (you) or '<' (Hermes).
+void chat_handle_history(int32_t request_id, const char *text) {
+  if (request_id != s_request_id) return;
+  s_waiting = false;
+  prv_cancel_wait();
+  s_count = 0;
+  const char *p = text ? text : "";
+  static char buf[CHAT_LEN];
+  while (*p) {
+    const char *end = strchr(p, '\x1f');
+    if (!end) end = p + strlen(p);
+    int n = end - p - 1;
+    if (n > 0) {
+      if (n >= CHAT_LEN) n = CHAT_LEN - 1;
+      memcpy(buf, p + 1, n);
+      buf[n] = 0;
+      prv_add(*p == '>', false, buf);
+    }
+    p = *end ? end + 1 : end;
+  }
+  if (!s_count) prv_add(false, true, "Nothing in this chat yet.");
+  prv_relayout();
+}
+
 void chat_window_open(const char *question, const char *answer) {
   prv_cancel_wait();
   s_waiting = false;
