@@ -22,6 +22,7 @@ static GBitmap *s_icon_talk;
 static GBitmap *s_icon_menu;
 static TextLayer *s_time;
 static BitmapLayer *s_sprite;
+static Layer *s_pill;
 static TextLayer *s_main;
 // A coin flip shows a coin where Bucky stands, and the word big. Both go back with the text.
 static GBitmap *s_coin;
@@ -108,20 +109,31 @@ static void prv_quick_exit(void *ctx) {
 
 // One short line between the time and the sprite: what the app is doing or what came of it.
 // It clears itself a few seconds after a result, so the idle screen has no text.
-// While waiting, keep it muted (non-bold, greyed, one line) so live tool steps aren't flashy.
+// While waiting, sit it inside a subtle darker pill with regular white text so live tool steps
+// stay crisp on the red e-paper screen without being flashy.
+static void prv_pill_update(Layer *layer, GContext *ctx) {
+#if defined(PBL_COLOR)
+  if (!s_waiting || s_coin_shown || !s_main_text[0]) return;
+  graphics_context_set_fill_color(ctx, theme_pill_bg());
+  graphics_fill_rect(ctx, layer_get_bounds(layer), 6, GCornersAll);
+#endif
+}
+
 static void prv_set_main_style(bool muted) {
   if (!s_main || s_coin_shown) return;
   text_layer_set_font(s_main, fonts_get_system_font(muted ? FONT_KEY_GOTHIC_14 : FONT_KEY_GOTHIC_14_BOLD));
   text_layer_set_text_color(s_main, muted ? theme_muted() : theme_text());
   GRect f = s_main_frame;
-  if (muted) { f.origin.y += 4; f.size.h = 18; }
+  if (muted) { f.origin.x += 6; f.origin.y += 4; f.size.w -= 12; f.size.h = 18; }
   layer_set_frame(text_layer_get_layer(s_main), f);
+  if (s_pill) layer_mark_dirty(s_pill);
 }
 
 static void prv_show(const char *main, const char *sub) {
   snprintf(s_main_text, sizeof(s_main_text), "%s", main ? main : "");
   snprintf(s_sub_text, sizeof(s_sub_text), "%s", sub ? sub : "");
   if (s_main) text_layer_set_text(s_main, s_main_text);
+  if (s_pill) layer_mark_dirty(s_pill);
 }
 
 static void prv_coin_off(void) {
@@ -491,6 +503,10 @@ static void prv_load(Window *window) {
   layer_add_child(root, bitmap_layer_get_layer(s_think));
 
   s_main_frame = GRect(left + status_inset, status_top, width - 2 * status_inset, status_h);
+  s_pill = layer_create(GRect(s_main_frame.origin.x + 2, status_top + 4, s_main_frame.size.w - 4, 20));
+  layer_set_update_proc(s_pill, prv_pill_update);
+  layer_add_child(root, s_pill);
+
   s_main = text_layer_create(s_main_frame);
   text_layer_set_font(s_main, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD));
   text_layer_set_text_alignment(s_main, GTextAlignmentCenter);
@@ -532,6 +548,8 @@ static void prv_unload(Window *window) {
   s_coin = NULL;
   s_coin_shown = false;
   text_layer_destroy(s_main);
+  layer_destroy(s_pill);
+  s_pill = NULL;
   bitmap_layer_destroy(s_think);
   s_think = NULL;
   if (s_cloud_bmp) gbitmap_destroy(s_cloud_bmp);

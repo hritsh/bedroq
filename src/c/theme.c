@@ -55,10 +55,19 @@ GColor theme_text(void) {
 
 GColor theme_muted(void) {
 #if defined(PBL_COLOR)
-  if (!s_bg) return GColorDarkGray;
-  return prv_light(theme_bg()) ? GColorDarkGray : GColorLightGray;
+  if (!s_bg) return GColorWhite;
+  return prv_light(theme_bg()) ? GColorBlack : GColorWhite;
 #else
   return theme_text();
+#endif
+}
+
+GColor theme_pill_bg(void) {
+#if defined(PBL_COLOR)
+  if (!s_bg) return GColorDarkCandyAppleRed;
+  return prv_light(theme_bg()) ? GColorLightGray : GColorDarkGray;
+#else
+  return theme_bg();
 #endif
 }
 

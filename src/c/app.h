@@ -26,6 +26,7 @@ bool theme_set(int32_t bg, int32_t clock);
 GColor theme_bg(void);
 GColor theme_text(void);
 GColor theme_muted(void);
+GColor theme_pill_bg(void);
 GColor theme_clock(void);
 GColor theme_accent(void);
 
