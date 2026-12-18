@@ -7,7 +7,7 @@
 #define MAIN_LEN 64
 #define SUB_LEN 160
 #define REQUEST_TIMEOUT_MS 45000
-#define ANIM_MS 280
+#define ANIM_MS 350
 #define WAVE_MS 3000
 #define QUICK_EXIT_MS 4000
 #define CLEAR_MS 8000
@@ -27,6 +27,9 @@ static TextLayer *s_main;
 static GBitmap *s_coin;
 static bool s_coin_shown;
 static GRect s_sprite_frame;
+// Bedroq: while waiting she stands still with a thought bubble whose dots light up in turn.
+static Layer *s_think;
+static int s_think_step;
 static GRect s_main_frame;
 static DictationSession *s_dictation;
 
@@ -37,7 +40,6 @@ static int32_t s_request_id;
 static bool s_waiting;
 static bool s_start_talking;
 static bool s_quick;
-static bool s_anim_on;
 static AppTimer *s_anim_timer;
 static AppTimer *s_timeout_timer;
 static AppTimer *s_settle_timer;
@@ -62,11 +64,46 @@ static void prv_cancel(AppTimer **timer) {
   }
 }
 
+// A thought bubble up and right of her head: two small puffs leading to it, three dots inside.
+static void prv_think_update(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  int bw = b.size.w - 2, bh = 26;
+  GRect bubble = GRect(b.size.w - bw - 1, 1, bw, bh);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, bubble, 12, GCornersAll);
+  graphics_draw_round_rect(ctx, bubble, 12);
+  GPoint puffs[2] = { GPoint(10, bh + 9), GPoint(4, bh + 17) };
+  int radii[2] = { 5, 3 };
+  for (int i = 0; i < 2; i++) {
+    graphics_fill_circle(ctx, puffs[i], radii[i]);
+    graphics_draw_circle(ctx, puffs[i], radii[i]);
+  }
+  int cx = bubble.origin.x + bw / 2, cy = 1 + bh / 2;
+  for (int i = 0; i < 3; i++) {
+    GPoint p = GPoint(cx + (i - 1) * 12, cy);
+    bool lit = (s_think_step % 4) == i;
+    graphics_context_set_fill_color(ctx, lit ? GColorBlack : PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
+    graphics_fill_circle(ctx, p, lit ? 4 : 3);
+    if (!lit) graphics_draw_circle(ctx, p, 3);
+  }
+}
+
+static void prv_think_show(bool on) {
+  if (!s_think) return;
+  layer_set_hidden(s_think, !on || s_coin_shown);
+  layer_mark_dirty(s_think);
+}
+
 static void prv_anim_tick(void *ctx) {
   s_anim_timer = NULL;
-  if (!s_waiting) return;
-  s_anim_on = !s_anim_on;
-  prv_set_frame(s_anim_on ? SpriteTalk : SpriteListen);
+  if (!s_waiting) {
+    prv_think_show(false);
+    return;
+  }
+  s_think_step++;
+  prv_set_frame(SpriteIdle);
+  prv_think_show(true);
   s_anim_timer = app_timer_register(ANIM_MS, prv_anim_tick, NULL);
 }
 
@@ -150,6 +187,7 @@ static void prv_show_idle(void) {
 static void prv_start_waiting(void) {
   prv_coin_off();
   s_waiting = true;
+  s_think_step = 0;
   prv_cancel(&s_anim_timer);
   s_anim_timer = app_timer_register(ANIM_MS, prv_anim_tick, NULL);
 }
@@ -157,6 +195,7 @@ static void prv_start_waiting(void) {
 static void prv_finish(bool ok, const char *main, const char *sub) {
   s_waiting = false;
   prv_cancel(&s_anim_timer);
+  prv_think_show(false);
   prv_cancel(&s_timeout_timer);
   prv_show(main, sub);
   prv_set_frame(ok ? SpriteWave : SpriteIdle);
@@ -410,6 +449,15 @@ static void prv_load(Window *window) {
   bitmap_layer_set_bitmap(s_sprite, idle);
   layer_add_child(root, bitmap_layer_get_layer(s_sprite));
 
+  // The thought bubble: from her head's right side up toward the corner.
+  int think_x = s_sprite_frame.origin.x + s_sprite_frame.size.w * 3 / 5;
+  int think_w = width - think_x - PBL_IF_ROUND_ELSE(14, 2);
+  if (think_w > 58) think_w = 58;
+  s_think = layer_create(GRect(think_x, sprite_top - 24, think_w, 50));
+  layer_set_update_proc(s_think, prv_think_update);
+  layer_set_hidden(s_think, true);
+  layer_add_child(root, s_think);
+
   s_main_frame = GRect(left + status_inset, status_top, width - 2 * status_inset, status_h);
   s_main = text_layer_create(s_main_frame);
   text_layer_set_font(s_main, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD));
@@ -452,6 +500,8 @@ static void prv_unload(Window *window) {
   s_coin = NULL;
   s_coin_shown = false;
   text_layer_destroy(s_main);
+  layer_destroy(s_think);
+  s_think = NULL;
   bitmap_layer_destroy(s_sprite);
   text_layer_destroy(s_time);
   action_bar_layer_destroy(s_action_bar);

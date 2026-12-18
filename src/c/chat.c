@@ -14,7 +14,8 @@
 
 typedef struct {
   bool mine;
-  bool status;  // "Thinking..." or a failure: grey, italic-ish, replaced by the answer
+  bool status;  // a failure or the typing dots: replaced by the next line
+  bool typing;  // Hermes is thinking: a bubble of three dots lighting up in turn
   char text[CHAT_LEN];
 } ChatLine;
 
@@ -30,6 +31,8 @@ static ChatLine s_lines[CHAT_MAX];
 static int s_count;
 static int32_t s_request_id = 1000000;  // apart from home's ids
 static bool s_waiting;
+static AppTimer *s_dots_timer;
+static int s_dots_step;
 
 static GFont prv_font(bool mine) {
   return fonts_get_system_font(mine ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_24_BOLD);
@@ -41,6 +44,7 @@ static int prv_width(void) {
 
 // The box a line's words take, before the bubble's padding.
 static GSize prv_text_size(const ChatLine *line, int max_w) {
+  if (line->typing) return GSize(34, 14);
   GSize s = graphics_text_layout_get_content_size(line->text, prv_font(line->mine),
                                                   GRect(0, 0, max_w, 4000),
                                                   GTextOverflowModeWordWrap, GTextAlignmentLeft);
@@ -83,7 +87,7 @@ static void prv_page_update(Layer *layer, GContext *ctx) {
       graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(THEME_BG, GColorBlack));
       graphics_fill_rect(ctx, bubble, 8, GCornersAll);
       fg = GColorWhite;
-    } else if (line->status) {
+    } else if (line->status && !line->typing) {
       fg = PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack);
     } else {
 #if defined(PBL_COLOR)
@@ -94,6 +98,19 @@ static void prv_page_update(Layer *layer, GContext *ctx) {
       graphics_draw_round_rect(ctx, bubble, 8);
 #endif
       fg = GColorBlack;
+    }
+    if (line->typing) {
+      for (int d = 0; d < 3; d++) {
+        bool lit = (s_dots_step % 4) == d;
+        graphics_context_set_fill_color(ctx, lit ? GColorBlack : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite));
+        GPoint p = GPoint(x + BUBBLE_PAD + 7 + d * 10, y + bh / 2);
+        graphics_fill_circle(ctx, p, lit ? 3 : 2);
+#if !defined(PBL_COLOR)
+        if (!lit) { graphics_context_set_stroke_color(ctx, GColorBlack); graphics_draw_circle(ctx, p, 2); }
+#endif
+      }
+      y += bh + GAP;
+      continue;
     }
     graphics_context_set_text_color(ctx, fg);
     graphics_draw_text(ctx, line->text, prv_font(line->mine),
@@ -129,7 +146,21 @@ static void prv_relayout(void) {
   layer_mark_dirty(s_page);
 }
 
+static void prv_dots_tick(void *ctx) {
+  s_dots_timer = NULL;
+  if (!s_waiting) return;
+  s_dots_step++;
+  if (s_page) layer_mark_dirty(s_page);
+  s_dots_timer = app_timer_register(350, prv_dots_tick, NULL);
+}
+
+static void prv_add_line(bool mine, bool status, bool typing, const char *text);
+
 static void prv_add(bool mine, bool status, const char *text) {
+  prv_add_line(mine, status, false, text);
+}
+
+static void prv_add_line(bool mine, bool status, bool typing, const char *text) {
   if (s_count && s_lines[s_count - 1].status) s_count--;  // the answer replaces "Thinking..."
   if (s_count == CHAT_MAX) {
     memmove(&s_lines[0], &s_lines[1], sizeof(ChatLine) * (CHAT_MAX - 1));
@@ -138,6 +169,7 @@ static void prv_add(bool mine, bool status, const char *text) {
   ChatLine *line = &s_lines[s_count++];
   line->mine = mine;
   line->status = status;
+  line->typing = typing;
   snprintf(line->text, sizeof(line->text), "%s", text && text[0] ? text : " ");
   prv_relayout();
 }
@@ -174,7 +206,10 @@ static void prv_dictation_cb(DictationSession *session, DictationSessionStatus s
     return;
   }
   s_waiting = true;
-  prv_add(false, true, "Thinking...");
+  s_dots_step = 0;
+  prv_add_line(false, true, true, "");
+  if (s_dots_timer) app_timer_cancel(s_dots_timer);
+  s_dots_timer = app_timer_register(350, prv_dots_tick, NULL);
   prv_cancel_wait();
   s_wait_timer = app_timer_register(WAIT_MS, prv_gave_up, NULL);
 }
@@ -239,6 +274,9 @@ static void prv_unload(Window *window) {
   gbitmap_destroy(s_head_bmp);
   window_destroy(s_window);
   s_window = NULL;
+  s_page = NULL;
+  if (s_dots_timer) app_timer_cancel(s_dots_timer);
+  s_dots_timer = NULL;
   // A late answer still lands in the conversation for next time; nothing is waiting on screen.
 }
 
