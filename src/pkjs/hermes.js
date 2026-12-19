@@ -11,9 +11,10 @@ var secrets = {};
 try { secrets = require('./secrets'); } catch (e) {}
 
 var API = 'https://discord.com/api/v10';
-var POLL_MS = 1500;
+var POLL_MS = 700;
 var GIVE_UP_MS = 150000; // Hermes runs that take longer are read in Discord
-var SETTLE_MS = 2000; // Hermes may split a long answer; wait this long after the last part
+var SETTLE_MS = 2000; // Only wait if Hermes is splitting a >1500-char essay across messages
+var SINGLE_MAX = 1500; // Discord splits at 2000; shorter replies are complete immediately
 var NUDGE_MS = 30000; // the watch gives up on a request after 45s of silence; tell it we're still here
 var LAST_KEY = 'bedroq.lastPost';
 var HISTORY_KEY = 'bedroq.replies';
@@ -175,7 +176,10 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
         show('Hermes', asking);
         return;
       }
-      if (ids.length && Date.now() - lastNew >= SETTLE_MS) {
+      var longest = 0;
+      ids.forEach(function (k) { if (parts[k].text.length > longest) longest = parts[k].text.length; });
+      var settled = longest < SINGLE_MAX || (Date.now() - lastNew >= SETTLE_MS);
+      if (ids.length && settled) {
         ids.sort(function (x, y) { return parts[x].at - parts[y].at; });
         var body = cleanReply(ids.map(function (k) { return parts[k].text; }).join('\n\n'));
         remember(question, body);
