@@ -25,6 +25,25 @@ function enabled() {
   return !!(secrets.readToken && secrets.hermesBotId);
 }
 
+function bridgeEnabled() {
+  return !!(secrets.bridgeUrl && secrets.bridgeToken);
+}
+
+function bridgeReq(method, path, body, done) {
+  var xhr = new XMLHttpRequest();
+  xhr.open(method, secrets.bridgeUrl + path);
+  xhr.setRequestHeader('Authorization', 'Bearer ' + secrets.bridgeToken);
+  if (body !== null && body !== undefined) xhr.setRequestHeader('Content-Type', 'application/json');
+  xhr.timeout = 12000;
+  xhr.onload = function () {
+    var parsed = null;
+    try { parsed = JSON.parse(xhr.responseText); } catch (e) {}
+    done(xhr.status, parsed);
+  };
+  xhr.onerror = xhr.ontimeout = function () { done(0, null); };
+  xhr.send(body !== null && body !== undefined ? JSON.stringify(body) : null);
+}
+
 function isSelf(agent) {
   return !!agent && agent.uuid === brand.uuid;
 }
@@ -206,20 +225,90 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
   return true;
 }
 
-// A follow-up said on the chat screen: post it in the conversation's thread and wait for Hermes.
+// Direct Cloudflare Tunnel bridge to Air (~270ms for fast paths, ~3s for Hermes LLM turns,
+// mirrored to Discord #watch threads for Chats & continuation). Calls onFallback() if the bridge
+// is unreachable so the caller seamlessly falls back to Discord.
+function askDirect(question, thread, onAnswer, onProgress, onTimeout, onFallback, log) {
+  if (!bridgeEnabled()) { if (onFallback) onFallback(); return; }
+  var started = Date.now(), nudged = started, lastStep = '';
+  bridgeReq('POST', '/ask', { message: question, thread_id: thread || '' }, function (status, res) {
+    if (status !== 200 || !res || !res.ok) {
+      if (log) log('watch-bridge unavailable (' + status + '), falling back to Discord');
+      if (onFallback) onFallback();
+      return;
+    }
+    if (res.thread_id && !thread) {
+      localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: res.thread_id, at: Date.now() }));
+    }
+    if (res.done) {
+      var direct = cleanReply(res.reply || 'Done.');
+      remember(question, direct);
+      onAnswer(direct);
+      return;
+    }
+    var runId = res.run_id;
+    function poll() {
+      bridgeReq('GET', '/run/' + runId, null, function (st, body) {
+        if (st === 200 && body) {
+          if (body.thread_id && !thread) {
+            localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: body.thread_id, at: Date.now() }));
+          }
+          if (body.status === 'completed') {
+            var ans = cleanReply(body.reply || '(no reply)');
+            remember(question, ans);
+            onAnswer(ans);
+            return;
+          }
+          if (body.status === 'failed') {
+            onAnswer('Hermes error: ' + (body.error || 'failed'));
+            return;
+          }
+          if (body.step && body.step !== lastStep) {
+            lastStep = body.step;
+            nudged = Date.now();
+            if (onProgress) onProgress(lastStep);
+          }
+        }
+        if (Date.now() - started > GIVE_UP_MS) {
+          if (onTimeout) onTimeout();
+          return;
+        }
+        if (onProgress && Date.now() - nudged >= NUDGE_MS) {
+          nudged = Date.now();
+          onProgress(lastStep);
+        }
+        setTimeout(poll, 500);
+      });
+    }
+    setTimeout(poll, 500);
+  });
+}
+
+// A follow-up said on the chat screen: use the Cloudflare bridge when available, else Discord.
 // answer(ok, text) is called once; onProgress(step) as Hermes runs tools.
 function followUp(text, answer, log, onProgress) {
   var chat = null;
   try { chat = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null'); } catch (e) {}
-  if (!chat || !chat.thread || !Pebble.invokeAction) { answer(0, 'No conversation to follow up. Ask from the home screen.'); return; }
-  Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: text, thread_id: chat.thread } })
-    .then(function (res) {
-      if (!res || !res.ok) { answer(0, (res && res.message) || 'Couldn\'t send it.'); return; }
-      var waiting = awaitReply(res, text, function (h, body) { answer(1, body); }, log,
-        function (step) { if (onProgress && step) onProgress(step); },
-        function () { answer(0, 'No answer yet. It will be in Discord #watch.'); }, chat.thread);
-      if (!waiting) answer(0, 'Sent, but can\'t read the answer here.');
-    }, function () { answer(0, 'Couldn\'t reach the Hermes plugin.'); });
+  if (!chat || !chat.thread) { answer(0, 'No conversation to follow up. Ask from the home screen.'); return; }
+  function viaDiscord() {
+    if (!Pebble.invokeAction) { answer(0, 'Couldn\'t reach the Hermes plugin.'); return; }
+    Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: text, thread_id: chat.thread } })
+      .then(function (res) {
+        if (!res || !res.ok) { answer(0, (res && res.message) || 'Couldn\'t send it.'); return; }
+        var waiting = awaitReply(res, text, function (h, body) { answer(1, body); }, log,
+          function (step) { if (onProgress && step) onProgress(step); },
+          function () { answer(0, 'No answer yet. It will be in Discord #watch.'); }, chat.thread);
+        if (!waiting) answer(0, 'Sent, but can\'t read the answer here.');
+      }, function () { answer(0, 'Couldn\'t reach the Hermes plugin.'); });
+  }
+  if (bridgeEnabled()) {
+    askDirect(text, chat.thread, function (body) { answer(1, body); },
+      function (step) { if (onProgress && step) onProgress(step); },
+      function () { answer(0, 'No answer yet. It will be in Discord #watch.'); },
+      viaDiscord, log);
+    return;
+  }
+  viaDiscord();
 }
 
 // ---------------------------------------------------------------- Chats
@@ -227,10 +316,10 @@ function followUp(text, answer, log, onProgress) {
 var THREADS_SHOWN = 12;
 var threadList = []; // what the watch's list shows, in order: { id, title }
 
-var PREFIX = /^\s*(hermes|hermez|ask|assistant)\b[\s,:.!-]*/i;
+var PREFIX = /^\s*(hermes|hermez|ask|assistant)\b[\s,:.!-]*(?:\[w\]\s*)?/i;
 
 function titleOf(text) {
-  var t = String(text || '').replace(PREFIX, '').replace(/\s+/g, ' ').trim();
+  var t = String(text || '').replace(PREFIX, '').replace(/^\[w\]\s*/i, '').replace(/\s+/g, ' ').trim();
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : 'Chat';
 }
 
@@ -275,7 +364,7 @@ function openThread(index, done) {
       if (!m.content || (m.type !== 0 && m.type !== 19)) return;
       var mine = !(m.author && m.author.id === secrets.hermesBotId);
       if (!mine && (isNotice(m.content) || progressStep(m.content))) return;
-      var shown = mine ? m.content : (approvalNote(m.content) || cleanReply(m.content));
+      var shown = mine ? String(m.content).replace(/^\[w\]\s*/i, '') : (approvalNote(m.content) || cleanReply(m.content));
       lines.push((mine ? '>' : '<') + String(shown).replace(/\x1f/g, ' ').slice(0, 400));
     });
     lines.unshift('>' + t.title.slice(0, 400));
@@ -335,42 +424,64 @@ function formatLimits(data, nowSec) {
   return lines.join('\n');
 }
 
-// Pull the Air's live limits snapshot message from Discord (~150ms, no AI).
-// refresh=true triggers the Air to sync fresh quotas first, then reads the updated snapshot.
+// Pull live limits directly from watch.hritish.com (~270ms, no AI), falling back to Discord snapshot.
 function fetchLimits(refresh, done) {
-  if (!enabled() || !secrets.watchChannel || !secrets.limitsMsgId) {
-    done('!Limits need limits-msg-id. Rebuild Bedroq.');
-    return;
+  function viaDiscord() {
+    if (!enabled() || !secrets.watchChannel || !secrets.limitsMsgId) {
+      done('!Limits need limits-msg-id. Rebuild Bedroq.');
+      return;
+    }
+    function pull() {
+      get('/channels/' + secrets.watchChannel + '/messages/' + secrets.limitsMsgId, function (status, msg) {
+        if (status !== 200 || !msg || !msg.content) {
+          done('!Could not load limits (' + status + ').');
+          return;
+        }
+        try {
+          var raw = String(msg.content).replace(/^limits-snapshot\s*/i, '').trim();
+          done(formatLimits(JSON.parse(raw)));
+        } catch (e) {
+          done('!Limits snapshot unreadable.');
+        }
+      });
+    }
+    if (refresh && Pebble.invokeAction) {
+      Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: 'sync-limits' } })
+        .then(function () { setTimeout(pull, 2000); }, function () { pull(); });
+    } else {
+      pull();
+    }
   }
-  function pull() {
-    get('/channels/' + secrets.watchChannel + '/messages/' + secrets.limitsMsgId, function (status, msg) {
-      if (status !== 200 || !msg || !msg.content) {
-        done('!Could not load limits (' + status + ').');
-        return;
-      }
-      try {
-        var raw = String(msg.content).replace(/^limits-snapshot\s*/i, '').trim();
-        done(formatLimits(JSON.parse(raw)));
-      } catch (e) {
-        done('!Limits snapshot unreadable.');
+  if (bridgeEnabled()) {
+    bridgeReq('GET', '/limits' + (refresh ? '?refresh=1' : ''), null, function (status, data) {
+      if (status === 200 && data && Array.isArray(data.providers)) {
+        done(formatLimits(data));
+      } else {
+        viaDiscord();
       }
     });
+    return;
   }
-  if (refresh && Pebble.invokeAction) {
-    Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: 'sync-limits' } })
-      .then(function () { setTimeout(pull, 2000); }, function () { pull(); });
-  } else {
-    pull();
-  }
+  viaDiscord();
 }
 
 var REASONING_NAMES = ['none', 'low', 'medium', 'high'];
 
 function setReasoning(level, log) {
   var name = REASONING_NAMES[level] || 'low';
-  if (!Pebble.invokeAction) return;
-  Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: 'set-reasoning ' + name } })
-    .then(function () { if (log) log('Hermes reasoning: ' + name); }, function () {});
+  function viaDiscord() {
+    if (!Pebble.invokeAction) return;
+    Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: 'set-reasoning ' + name } })
+      .then(function () { if (log) log('Hermes reasoning: ' + name); }, function () {});
+  }
+  if (bridgeEnabled()) {
+    bridgeReq('POST', '/reasoning', { level: name }, function (status) {
+      if (status === 200) { if (log) log('Hermes reasoning (bridge): ' + name); }
+      else viaDiscord();
+    });
+    return;
+  }
+  viaDiscord();
 }
 
 // Send whatever the plugin queued while the phone was offline.
@@ -382,4 +493,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { approvalNote: approvalNote, isNotice: isNotice, cleanReply: cleanReply, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, setReasoning: setReasoning, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { approvalNote: approvalNote, isNotice: isNotice, cleanReply: cleanReply, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, setReasoning: setReasoning, bridgeEnabled: bridgeEnabled, askDirect: askDirect, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

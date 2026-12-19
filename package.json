@@ -3,7 +3,7 @@
   "description": "A plugin-powered voice assistant for Pebble: talk to set timers and alarms, ask the weather, send texts, or hand off to Claude, Muse, Grok or ChatGPT.",
   "author": "hritsh",
   "license": "MIT",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "homepage": "https://github.com/hritsh/bedroq#readme",
   "repository": {
     "type": "git",
@@ -381,7 +381,8 @@
         "name": "Internet",
         "parameters": {
           "domains": [
-            "discord.com"
+            "discord.com",
+            "watch.hritish.com"
           ]
         },
         "reason": "To send your notes, reminders and requests to Hermes, and read its replies, through your private Discord channel",

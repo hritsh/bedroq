@@ -561,6 +561,17 @@ function sendToAgent(agent, message, requestId) {
     result(requestId, 0, 'No agent plugin found', 'In the Pebble app, turn on Settings > Plugins and add Claude, Muse, Grok Bot or ChatGPT.');
     return;
   }
+  if (hermes.isSelf(agent) && hermes.bridgeEnabled()) {
+    var quoted = '"' + message + '"';
+    result(requestId, 2, 'Hermes is thinking...', quoted);
+    hermes.askDirect(message, null,
+      function (body) { chat(requestId, 1, 1, message, body); },
+      function (step) { result(requestId, 2, step || 'Hermes is thinking...', quoted); },
+      function () { result(requestId, 1, 'Sent to Hermes', 'No answer yet. It will be in Discord #watch.'); },
+      function () { attemptAgent(agent, message, requestId, 0); },
+      log);
+    return;
+  }
   result(requestId, 2, 'Sending to ' + agent.name + '...', '"' + message + '"');
   attemptAgent(agent, message, requestId, 0);
 }
