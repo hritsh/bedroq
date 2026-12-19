@@ -64,6 +64,38 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
   clock_list_push(KINDS[index->row - 2]);
 }
 
+static void prv_up(ClickRecognizerRef rec, void *ctx) {
+  if (!s_menu) return;
+  MenuIndex idx = menu_layer_get_selected_index(s_menu);
+  if (idx.row == 0) {
+    menu_layer_set_selected_index(s_menu, MenuIndex(0, ROWS - 1), MenuRowAlignBottom, true);
+  } else {
+    menu_layer_set_selected_next(s_menu, true, MenuRowAlignCenter, true);
+  }
+}
+
+static void prv_down(ClickRecognizerRef rec, void *ctx) {
+  if (!s_menu) return;
+  MenuIndex idx = menu_layer_get_selected_index(s_menu);
+  if (idx.row >= ROWS - 1) {
+    menu_layer_set_selected_index(s_menu, MenuIndex(0, 0), MenuRowAlignTop, true);
+  } else {
+    menu_layer_set_selected_next(s_menu, false, MenuRowAlignCenter, true);
+  }
+}
+
+static void prv_select_click(ClickRecognizerRef rec, void *ctx) {
+  if (!s_menu) return;
+  MenuIndex idx = menu_layer_get_selected_index(s_menu);
+  prv_select(s_menu, &idx, NULL);
+}
+
+static void prv_click_config(void *ctx) {
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, 100, prv_up);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 100, prv_down);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_select_click);
+}
+
 static void prv_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   GRect bounds = layer_get_bounds(root);
@@ -88,7 +120,7 @@ static void prv_load(Window *window) {
   });
   menu_layer_set_normal_colors(s_menu, LIST_BG, LIST_FG);
   menu_layer_set_highlight_colors(s_menu, LIST_HIGHLIGHT, LIST_HIGHLIGHT_FG);
-  menu_layer_set_click_config_onto_window(s_menu, window);
+  window_set_click_config_provider(window, prv_click_config);
   layer_add_child(root, menu_layer_get_layer(s_menu));
 }
 

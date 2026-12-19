@@ -117,6 +117,15 @@ function progressStep(text) {
   return 'Working...';
 }
 
+// Clean markdown citations/formatting for the small watch screen.
+function cleanReply(text) {
+  return String(text || '')
+    .replace(/\s*\(\[[^\]]+\]\(https?:\/\/[^)]+\)\)/g, '')
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .trim();
+}
+
 function remember(question, answer) {
   var list = [];
   try { list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) {}
@@ -168,7 +177,7 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
       }
       if (ids.length && Date.now() - lastNew >= SETTLE_MS) {
         ids.sort(function (x, y) { return parts[x].at - parts[y].at; });
-        var body = ids.map(function (k) { return parts[k].text; }).join('\n\n');
+        var body = cleanReply(ids.map(function (k) { return parts[k].text; }).join('\n\n'));
         remember(question, body);
         show('Hermes', body);
         return;
@@ -262,7 +271,7 @@ function openThread(index, done) {
       if (!m.content || (m.type !== 0 && m.type !== 19)) return;
       var mine = !(m.author && m.author.id === secrets.hermesBotId);
       if (!mine && (isNotice(m.content) || progressStep(m.content))) return;
-      var shown = mine ? m.content : (approvalNote(m.content) || m.content);
+      var shown = mine ? m.content : (approvalNote(m.content) || cleanReply(m.content));
       lines.push((mine ? '>' : '<') + String(shown).replace(/\x1f/g, ' ').slice(0, 400));
     });
     lines.unshift('>' + t.title.slice(0, 400));
@@ -360,4 +369,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { approvalNote: approvalNote, isNotice: isNotice, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { approvalNote: approvalNote, isNotice: isNotice, cleanReply: cleanReply, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

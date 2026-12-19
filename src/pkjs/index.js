@@ -241,8 +241,8 @@ function pump() {
       sending = false;
       pump();
     }, function (e) {
-      if (++attempts < 3) {
-        setTimeout(attempt, 400);
+      if (++attempts < 6) {
+        setTimeout(attempt, 600);
         return;
       }
       log('sendAppMessage failed: ' + JSON.stringify(e));

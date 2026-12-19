@@ -149,4 +149,8 @@ test('isNotice filters Hermes system banners so they never hijack replies', () =
   assert.equal(hermes.isNotice('✓ Plugins updated automatically: google (4ddf7c2c → 78280025). Turn this off with `hermes plugins auto-update off`.'), true);
   assert.equal(hermes.isNotice('⏳ Still working...'), true);
   assert.equal(hermes.isNotice('Sent Phone Plug on WhatsApp: "iPhone 13 mini ki battery?"'), false);
+  assert.equal(
+    hermes.cleanReply('Season 3, episode 2: “eps3.2_legacy.so.” ([springfieldspringfield.co.uk](https://example.com/?utm_source=openai))'),
+    'Season 3, episode 2: “eps3.2_legacy.so.”'
+  );
 });
