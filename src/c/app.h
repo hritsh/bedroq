@@ -10,6 +10,10 @@
 const char *settings_agent_name(void);
 bool settings_confirm(void);
 bool settings_toggle_confirm(void);
+// Hermes reasoning effort: 0 none, 1 low, 2 medium, 3 high.
+int settings_reasoning(void);
+const char *settings_reasoning_name(void);
+int settings_cycle_reasoning(void);
 bool settings_quick_talk(void);
 // Turn Quiet Time on while listening (the phone does the switching).
 bool settings_quiet_listen(void);

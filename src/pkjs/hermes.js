@@ -253,7 +253,7 @@ function listThreads(done) {
     threadList = [];
     list.forEach(function (m) {
       if (!m.thread || threadList.length >= THREADS_SHOWN) return;
-      if (/^\s*(remind me|note|save|jot|todo|task|idea|link|limits-snapshot|sync-limits)\b/i.test(m.content || '')) return;
+      if (/^\s*(remind me|note|save|jot|todo|task|idea|link|limits-snapshot|sync-limits|set-reasoning)\b/i.test(m.content || '')) return;
       threadList.push({ id: m.thread.id, title: titleOf(m.content), at: m.timestamp });
     });
     done(threadList.map(function (t) {
@@ -364,6 +364,15 @@ function fetchLimits(refresh, done) {
   }
 }
 
+var REASONING_NAMES = ['none', 'low', 'medium', 'high'];
+
+function setReasoning(level, log) {
+  var name = REASONING_NAMES[level] || 'low';
+  if (!Pebble.invokeAction) return;
+  Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: 'set-reasoning ' + name } })
+    .then(function () { if (log) log('Hermes reasoning: ' + name); }, function () {});
+}
+
 // Send whatever the plugin queued while the phone was offline.
 function flushQueue(log) {
   if (!Pebble.invokeAction) return;
@@ -373,4 +382,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { approvalNote: approvalNote, isNotice: isNotice, cleanReply: cleanReply, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { approvalNote: approvalNote, isNotice: isNotice, cleanReply: cleanReply, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, setReasoning: setReasoning, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

@@ -37,7 +37,7 @@ var STORE = { agent: 'agent', confirm: 'confirm', quickTalk: 'quickTalk', pins: 
   vibeAlarm: 'vibeAlarm', vibeTimer: 'vibeTimer', clockOn: 'clockOn',
   notePlugin: 'notePlugin', reminderPlugin: 'reminderPlugin', listPlugin: 'listPlugin', knownContacts: 'knownContacts',
   chatNames: 'chatNames', quietListen: 'quietListen',
-  bgColor: 'bgColor', clockColor: 'clockColor', autoSend: 'autoSend' };
+  bgColor: 'bgColor', clockColor: 'clockColor', autoSend: 'autoSend', reasoning: 'reasoning' };
 // What the app does itself. Turn one off in settings and those words go to the agent instead.
 var FEATURES = ['weather', 'battery', 'findPhone', 'music', 'apps', 'messages', 'notes', 'reminders', 'lists'];
 // Ringing patterns, same numbers as ring.c: 0 strong, 1 gentle, 2 a few nudges, 3 silent.
@@ -290,11 +290,17 @@ function autoSend() {
   return AUTO_SEND.indexOf(seconds) >= 0 ? seconds : AUTO_SEND_DEFAULT;
 }
 
+function reasoningLevel() {
+  var v = load(STORE.reasoning, 1) | 0;
+  return (v >= 0 && v <= 3) ? v : 1;
+}
+
 function pushSettings() {
   var agent = selectedAgent(listAgents());
   send({
     AGENT_NAME: agent ? agent.name : 'no agent yet',
     CONFIRM: load(STORE.confirm, false) ? 1 : 0,
+    REASONING: reasoningLevel(),
     QUICK_TALK: load(STORE.quickTalk, true) ? 1 : 0,
     QUIET_LISTEN: load(STORE.quietListen, false) ? 1 : 0,
     AUTO_SEND: autoSend(),
@@ -857,6 +863,13 @@ function applySettings(message) {
   if (message.bgColor !== undefined) save(STORE.bgColor, cleanColor(message.bgColor));
   if (message.clockColor !== undefined) save(STORE.clockColor, cleanColor(message.clockColor));
   if (message.autoSend !== undefined) save(STORE.autoSend, AUTO_SEND.indexOf(message.autoSend | 0) >= 0 ? message.autoSend | 0 : AUTO_SEND_DEFAULT);
+  if (message.reasoning !== undefined) {
+    var r = message.reasoning | 0;
+    if (r >= 0 && r <= 3) {
+      save(STORE.reasoning, r);
+      hermes.setReasoning(r, log);
+    }
+  }
   if (message.vibeTimer !== undefined) save(STORE.vibeTimer, VIBES.indexOf(message.vibeTimer | 0) >= 0 ? message.vibeTimer | 0 : 0);
   if (message.knownContacts !== undefined && Array.isArray(message.knownContacts)) {
     save(STORE.knownContacts, messages.remember([], message.knownContacts.slice(0, 50).reverse()));
@@ -912,6 +925,7 @@ function pageState() {
     }),
     agent: chosen ? chosen.uuid : null,
     confirm: !!load(STORE.confirm, false),
+    reasoning: reasoningLevel(),
     quickTalk: !!load(STORE.quickTalk, true),
     quietListen: !!load(STORE.quietListen, false),
     autoSend: autoSend(),
@@ -1086,6 +1100,15 @@ Pebble.addEventListener('appmessage', function (e) {
   if (payload.CONFIRM !== undefined) {
     save(STORE.confirm, !!(payload.CONFIRM | 0));
     pushToConfigPage();
+    return;
+  }
+  if (payload.REASONING !== undefined) {
+    var rl = payload.REASONING | 0;
+    if (rl >= 0 && rl <= 3) {
+      save(STORE.reasoning, rl);
+      hermes.setReasoning(rl, log);
+      pushToConfigPage();
+    }
     return;
   }
   if (payload.CONFIRM_SEND !== undefined) {

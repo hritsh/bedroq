@@ -10,9 +10,11 @@
 #define PERSIST_KEY_VIBE_TIMER 5
 #define PERSIST_KEY_QUIET_LISTEN 6
 #define PERSIST_KEY_AUTO_SEND 9
+#define PERSIST_KEY_REASONING 10
 
 static char s_agent_name[AGENT_NAME_LEN] = "your agent";
 static bool s_confirm = false;
+static int s_reasoning = 1;  // 0 none, 1 low, 2 medium, 3 high
 static bool s_quick_talk = true;
 static int s_vibe_alarm = VibeStrong;
 static int s_vibe_timer = VibeStrong;
@@ -37,6 +39,26 @@ bool settings_toggle_confirm(void) {
     app_message_outbox_send();
   }
   return s_confirm;
+}
+
+int settings_reasoning(void) {
+  return (s_reasoning >= 0 && s_reasoning <= 3) ? s_reasoning : 1;
+}
+
+const char *settings_reasoning_name(void) {
+  static const char *const NAMES[4] = { "None (fastest)", "Low", "Medium", "High" };
+  return NAMES[settings_reasoning()];
+}
+
+int settings_cycle_reasoning(void) {
+  s_reasoning = (settings_reasoning() + 1) % 4;
+  persist_write_int(PERSIST_KEY_REASONING, s_reasoning);
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) == APP_MSG_OK) {
+    dict_write_int8(iter, MESSAGE_KEY_REASONING, s_reasoning);
+    app_message_outbox_send();
+  }
+  return s_reasoning;
 }
 
 bool settings_quick_talk(void) {
@@ -66,6 +88,10 @@ static void prv_load_settings(void) {
   if (persist_exists(PERSIST_KEY_VIBE_TIMER)) s_vibe_timer = persist_read_int(PERSIST_KEY_VIBE_TIMER);
   if (persist_exists(PERSIST_KEY_QUIET_LISTEN)) s_quiet_listen = persist_read_bool(PERSIST_KEY_QUIET_LISTEN);
   if (persist_exists(PERSIST_KEY_AUTO_SEND)) s_auto_send = persist_read_int(PERSIST_KEY_AUTO_SEND);
+  if (persist_exists(PERSIST_KEY_REASONING)) {
+    int r = persist_read_int(PERSIST_KEY_REASONING);
+    if (r >= 0 && r <= 3) s_reasoning = r;
+  }
 }
 
 bool comm_send_transcript(const char *text, int32_t request_id, bool done_listening) {
@@ -251,6 +277,13 @@ static void prv_inbox(DictionaryIterator *iter, void *ctx) {
     s_confirm = prv_int(iter, MESSAGE_KEY_CONFIRM, 0) != 0;
     persist_write_bool(PERSIST_KEY_CONFIRM, s_confirm);
     settings_changed = true;
+  }
+  if (dict_find(iter, MESSAGE_KEY_REASONING)) {
+    int r = prv_int(iter, MESSAGE_KEY_REASONING, 1);
+    if (r >= 0 && r <= 3) {
+      s_reasoning = r;
+      persist_write_int(PERSIST_KEY_REASONING, s_reasoning);
+    }
   }
   if (dict_find(iter, MESSAGE_KEY_QUICK_TALK)) {
     s_quick_talk = prv_int(iter, MESSAGE_KEY_QUICK_TALK, 1) != 0;

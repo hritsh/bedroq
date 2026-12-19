@@ -90,7 +90,7 @@ test('settings reach the watch on ready', () => {
   const h = host(PLUGINS, null);
   h.listeners.ready();
   const sent = h.sent.pop();
-  assert.deepEqual({ ...sent, PROMPTS: undefined }, { AGENT_NAME: 'Claude', CONFIRM: 0, QUICK_TALK: 1, QUIET_LISTEN: 0, AUTO_SEND: 15, VIBE_ALARM: 0, VIBE_TIMER: 0, BG_COLOR: 0, CLOCK_COLOR: 0, PROMPTS: undefined });
+  assert.deepEqual({ ...sent, PROMPTS: undefined }, { AGENT_NAME: 'Claude', CONFIRM: 0, REASONING: 1, QUICK_TALK: 1, QUIET_LISTEN: 0, AUTO_SEND: 15, VIBE_ALARM: 0, VIBE_TIMER: 0, BG_COLOR: 0, CLOCK_COLOR: 0, PROMPTS: undefined });
   assert.equal(sent.PROMPTS.split('\n')[0], "What's the current weather?");
 });
 

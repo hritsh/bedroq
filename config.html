@@ -95,6 +95,14 @@ button.quiet { background: transparent; color: var(--accent); border: 1px solid 
 <option value="60">1 minute</option>
 </select>
 <p class="hint">For the transcript check and the message check.<br>Up, Down or Back stops the count.</p>
+<label class="row" for="reasoning"><span class="label">Hermes reasoning effort</span></label>
+<select id="reasoning">
+<option value="0">None (fastest)</option>
+<option value="1">Low</option>
+<option value="2">Medium</option>
+<option value="3">High</option>
+</select>
+<p class="hint">Also changeable on the watch under Down &rarr; Reasoning.</p>
 <label class="toggle"><input type="checkbox" id="quickTalk">
   <span>Listen right away from quick launch</span></label>
 <label class="toggle"><input type="checkbox" id="quietListen">
@@ -243,6 +251,7 @@ function render(s) {
   });
   if (document.activeElement !== el('prompts')) el('prompts').value = (s.prompts || []).join('\n');
   el('confirm').checked = !!s.confirm;
+  el('reasoning').value = String(s.reasoning === undefined ? 1 : s.reasoning);
   el('quickTalk').checked = !!s.quickTalk;
   el('autoSend').value = String(s.autoSend === undefined ? 15 : s.autoSend);
   el('quietListen').checked = !!s.quietListen;
@@ -499,6 +508,7 @@ el('clockOn').onchange = function () { set({ clockOn: el('clockOn').value }); };
 el('vibeAlarm').onchange = function () { set({ vibeAlarm: Number(el('vibeAlarm').value) }); };
 el('vibeTimer').onchange = function () { set({ vibeTimer: Number(el('vibeTimer').value) }); };
 el('autoSend').onchange = function () { set({ autoSend: Number(el('autoSend').value) }); };
+el('reasoning').onchange = function () { set({ reasoning: Number(el('reasoning').value) }); };
 el('quickTalk').onchange = function () { set({ quickTalk: el('quickTalk').checked }); };
 el('bgDefault').onclick = function () { set({ bgColor: 0 }); };
 el('clockDefault').onclick = function () { set({ clockColor: 0 }); };
