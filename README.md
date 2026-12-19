@@ -1,144 +1,208 @@
-# Bedroq
-
-A Pebble voice assistant wired to a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent) on a home MacBook Air, forked from [Bucky](https://github.com/blacklava2002/Bucky). Press Select and talk: timers, alarms, reminders, weather, music, battery and texts stay on the watch/phone like Bucky, and everything else goes to Hermes and comes back as a chat thread on the watch.
-
 <p align="center">
-  <img src="docs/screenshots/home.png" alt="Home screen" width="140">
-  <img src="docs/screenshots/thinking.png" alt="Thinking pose with pixel cloud" width="140">
-  <img src="docs/screenshots/chat.png" alt="Hermes chat screen" width="140">
-  <img src="docs/screenshots/menu.png" alt="Down menu" width="140">
-  <img src="docs/screenshots/limits.png" alt="Graphical AI usage limits" width="140">
+  <img src="store/icon-144.png" width="72" height="72" alt="bedroq icon" />
 </p>
 
-## Architecture
+<h1 align="center">bedroq</h1>
 
-Everything routes through a permanent Cloudflare Tunnel (`watch.hritish.com`) straight to the Air for low latency, with Discord `#watch` acting as the archive, Chats list, offline fallback and continuation surface.
+<p align="center">
+  a personal fork of <a href="https://github.com/blacklava2002/Bucky">bucky</a> for my pebble, wired up to a self-hosted <a href="https://github.com/NousResearch/hermes-agent">hermes</a> agent running on an always-on macbook air.
+</p>
 
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="home screen" width="135" />
+  <img src="docs/screenshots/thinking.png" alt="thinking animation" width="135" />
+  <img src="docs/screenshots/chat.png" alt="chat bubbles" width="135" />
+  <img src="docs/screenshots/menu.png" alt="down menu" width="135" />
+  <img src="docs/screenshots/limits.png" alt="graphical limits" width="135" />
+</p>
+
+---
+
+## what is this?
+
+i wear a pebble and already run a hermes agent on my old macbook air (which also controls my room's bluetooth led strip, watches my obsidian vault, checks spark mail/calendar, and runs t3 code).
+
+[bucky](https://github.com/blacklava2002/Bucky) is already great for local watch stuff — timers, alarms, reminders, weather, music, phone battery, finding my phone — but for actual ai agents it could only fire off a one-way message and say "Sent". you couldn't read replies, ask follow-ups, see what the agent was doing, or do anything custom.
+
+so i forked it and turned it into **bedroq**: press select, talk to hermes, watch what tools it's running, read the reply in a chat thread, ask follow-ups, check my claude/codex usage bars, flip reasoning effort on the fly, or trigger instant shortcuts without waiting on an llm.
+
+---
+
+## how it got here
+
+this didn't start out with a cloudflare tunnel or a chat screen — it evolved one annoyance at a time:
+
+1. **v0.1 — discord `#watch` webhook + read-only bot.**
+   the simplest way to reach the air from anywhere (without keeping tailscale on my phone 24/7) was discord. a bundled plugin posts dictated text to a private `#watch` webhook, hermes auto-threads it and replies, and bedroq polls that thread with a separate read-only bot token. notes and reminders went to the same channel, and if my phone was offline it queued them in `secureStorage` and flushed them later.
+2. **v0.1.5 — bypassing the llm for notes & reminders.**
+   waiting 10 seconds for an llm just to save a grocery note was silly. i wrote a `watch-capture` plugin on the air that intercepts `note`, `todo`, `idea`, `link`, and `remind me` posts deterministically, drops them straight into `~/vault/Inbox/` or `~/vault/reminders.md`, reacts with ✅, and deletes the thread. timed reminders also get set locally on the watch so they actually ring on my wrist instead of double-pinging discord.
+3. **v0.2 — chat bubbles, follow-ups, and pixel art.**
+   reading black text on a red screen was awful, so replies went two-tone (red header, white body) and hermes answers became a proper chat screen with red/grey bubbles and select-to-follow-up in the same discord thread. along the way i hit two fun bugs: having a second `DictationSession` in the chat screen made *both* home and chat fire on every follow-up (opening duplicate chats), and hermes's bot loop guard was silently dropping webhook follow-ups because discord treats webhooks as bots. i also ditched the janky hand-raising loading loop for custom pixel art (`tools/mascot.py`) — she rests her chin on her fist with a little pixel thought cloud.
+4. **v0.3 — chats history, live tool progress, and e-paper contrast.**
+   added a **Chats** list to the down menu so i can jump back into past `#watch` threads. then i made `watch-capture` attribute webhook posts to my discord user (while blocking any `/` commands for safety) so hermes emits live tool-progress updates. bedroq parses those into friendly single-line labels (`Checking email...`, `Searching: ...`, `Checking T3 Code...`). dark grey on red turned out completely unreadable on pebble's reflective screen indoors, so the waiting line moved into a darker red pill with regular white text. also wired up `fast_paths.json` on the air for zero-llm shortcuts (bluetooth led lights, `t3watch` threads/limits) and registered `bedroq` itself as a t3 code project on the air.
+5. **v0.4 — touch scrolling, sketchybar-style limits, and voice confirm.**
+   enabled pebble os touch navigation (`app_touch_navigation_enable(true)`), added a **Limits** screen modeled after my desktop sketchybar popup (orange claude bars, cyan codex bars, green openrouter bar, % left + white vertical even-pace tick + reset countdown), and added a **Confirm voice** toggle right in the watch menu after pebble stt mixed devanagari hindi script into an english whatsapp message. also filtered out hermes's `"Plugins updated automatically"` banners after one hijacked a reply.
+6. **v0.5 — cutting dead wait & dynamic reasoning effort.**
+   profiled a real turn and found ~3.5s of pure wasted wait (discord's 1s text-batching debounce + bedroq's 2s settle timer after hermes had already answered). zeroed both out for normal short replies, added menu wrap-around cycling, and put a live **Reasoning** cycle (`None` / `Low` / `Medium` / `High`) right in the down menu that updates hermes's `config.yaml` with no restart.
+7. **v0.6 — permanent cloudflare tunnel + keeping discord thread continuity.**
+   even after trimming wait timers, discord's webhook post + auto-thread + polling still added ~2.3s of transport tax on every turn (2.6s for a simple `ping` fast path vs 0.27s direct). so i spun up a permanent named cloudflare tunnel (`watch.hritish.com`) in front of a tiny python bridge on the air (`watch-bridge.py`) that talks directly to hermes's local `api_server` on `127.0.0.1:8642`. fast paths, limits, and reasoning switches now take ~0.3s, everything stays logged as native sessions in the hermes app, *and* `watch-bridge` mirrors Q&A into `#watch` threads in parallel (seeding context into `watch-capture` so i can still open any watch thread in discord and keep talking). if the tunnel ever goes down, bedroq falls back to discord automatically.
+
+---
+
+## architecture
+
+```mermaid
+flowchart TB
+    W["Pebble Watch (Bedroq C app)"] <-->|"AppMessage (BLE)"| P["Android Pebble App (PKJS + bundled plugin)"]
+
+    P -->|"Primary: HTTPS + Bearer (~0.3s fast / ~3-5s LLM)"| CF["Cloudflare Tunnel (watch.hritish.com)"]
+    P -.->|"Fallback + Notes/Reminders + Chats list"| DC["Discord #watch (webhook + read-only bot)"]
+
+    subgraph AIR["MacBook Air (always on)"]
+        direction TB
+        CF --> WB["watch-bridge.py (:9125)"]
+        WB -->|"GET /limits"| LIM["t3watch limits (RAM cache)"]
+        WB -->|"POST /reasoning"| CFG["~/.hermes/config.yaml"]
+        WB -->|"POST /ask (fast path)"| FP["fast_paths.json (LEDs, ping, t3watch)"]
+        WB -->|"POST /ask (LLM)"| API["Hermes api_server (:8642)"]
+        WB -.->|"parallel mirror + history handoff"| DC
+
+        DC <--> GW["Hermes Gateway + watch-capture"]
+        GW -->|"note / todo / remind me"| OBS["Obsidian ~/vault/"]
+        GW -->|"fast_paths.json"| FP
+        API --> DB[("~/.hermes/state.db (Hermes App)")]
+        GW --> DB
+    end
 ```
-Pebble Flip (src/c/)
-  │  AppMessage (dictation, follow-ups, Chats, Limits, settings)
-  ▼
-Android Pebble App (src/pkjs/ + bundled src/plugin/)
-  │
-  ├── Primary (~0.3s fast paths, ~3–5s LLM turns)
-  │     HTTPS + Bearer token → Cloudflare Tunnel (watch.hritish.com)
-  │     ▼
-  │   MacBook Air: watch-bridge.py (127.0.0.1:9125)
-  │     ├── GET  /limits      → RAM-cached t3watch limits (Claude, Codex, OpenRouter)
-  │     ├── POST /reasoning   → live edit of agent.reasoning_effort in config.yaml
-  │     ├── POST /ask (fast)  → fast_paths.json (TCP lights, ping, t3watch) — no LLM
-  │     └── POST /ask (LLM)   → local Hermes api_server (127.0.0.1:8642, state.db)
-  │                               └── in parallel: mirrors Q&A into a Discord #watch thread
-  │
-  └── Fallback, notes, reminders & Chats history
-        Discord #watch webhook + read-only bot
-        ▼
-      MacBook Air: Hermes Gateway + watch-capture plugin
-        ├── "note / todo / idea / link …" → ~/vault/Inbox/<title>.md (no LLM)
-        ├── "remind me …"                 → ~/vault/reminders.md (+ watch alarm if timed)
-        ├── fast_paths.json               → instant reply in thread (no LLM)
-        ├── Discord thread follow-ups     → seeds watch-bridge history once, continues in Hermes
-        └── Offline queue                 → held in secureStorage, flushed in order on reconnect
+
+### how a turn + discord continuation works
+
+```mermaid
+sequenceDiagram
+    participant Watch as Bedroq (Watch + Phone)
+    participant Bridge as watch-bridge.py (Air)
+    participant Hermes as Hermes api_server
+    participant Discord as Discord #watch
+
+    Watch->>Bridge: POST /ask (via watch.hritish.com)
+    alt matches fast_paths.json (lights, ping, t3 limits)
+        Bridge-->>Watch: 200 { done: true, reply } (~0.3s, no LLM)
+    else needs Hermes
+        Bridge-->>Watch: 200 { done: false, run_id }
+        par run Hermes & open Discord thread
+            Bridge->>Hermes: POST /v1/chat/completions (X-Hermes-Session-Id)
+        and
+            Bridge->>Discord: webhook post "hermes [w] <question>" (auto-threaded)
+        end
+        Hermes-->>Bridge: final reply (saved in state.db / Hermes app)
+        Bridge-->>Watch: GET /run/:id -> completed + reply
+        Bridge->>Discord: post reply as hermez + save Q&A for handoff
+    end
+    Note over Discord,Hermes: Later, replying in Discord injects prior watch Q&A once via watch-capture so Hermes keeps full context.
 ```
 
-Every LLM turn runs inside Hermes (`~/.hermes/state.db`), so it shows up in both the Hermes app and Discord `#watch`. If you open that thread in Discord later and reply there, `watch-capture` hands over the prior watch turns automatically so Hermes keeps the context. If the Cloudflare tunnel is ever unreachable, Bedroq falls back to posting and polling through Discord.
+---
 
-## Watch screens
+## what's on the watch
 
-- **Home screen:** black clock on a red background, pixel mascot (`tools/mascot.py`), and an action bar (Up = quick prompts, Select = talk, Down = menu). While waiting for Hermes, she rests her chin on her fist under an animated thought cloud and a dark-red pill shows the current tool step (`Checking email...`, `Searching: ...`, `Checking T3 Code...`).
-- **Chat screen:** red header with her head over a white bubble page (your words right in red, Hermes left in grey). Press Select to ask a follow-up in the same conversation; pulsing dots and a greyed single-line status show while Hermes works. Markdown link citations and Hermes system banners are stripped before rendering.
-- **Reply screen:** two-tone red header + white body for local answers (weather, phone battery) and confirmation prompts.
-- **Down menu** (wraps from top to bottom and supports Pebble OS touch scrolling on `emery`/`flint`/`gabbro`):
-  - **Chats:** last 12 Hermes conversations from `#watch`. Select loads the thread history into the chat screen so you can scroll back or ask a follow-up.
-  - **Limits:** graphical quota bars modeled after the desktop SketchyBar popup — Claude in orange, Codex in cyan, OpenRouter in green, filled by **% left** with a white vertical **even-pace tick** and reset countdown. Select forces a live pull; no LLM involved.
-  - **Alarms / Timers / Reminders / Notes:** local watch lists (timed reminders also ring on the watch and get saved to Obsidian `reminders.md` without double-pinging Discord).
-  - **Reasoning:** cycles Hermes's `reasoning_effort` live (`None (fastest)` → `Low` → `Medium` → `High`) without restarting the gateway; synced with phone settings.
-  - **Confirm voice:** toggles the "Send this?" confirmation check for both Home dictations and Chat follow-ups, synced with phone settings.
+- **home:** clock on top, pixel mascot below, up for example prompts, select to talk, down for the menu. while waiting, a dark-red pill under the clock shows friendly tool labels (`Checking email...`, `Reading webpage...`, `Starting T3 thread...`).
+- **chat:** red header + white chat page. select asks a follow-up in the same thread, up/down (or touch swipe) scrolls, back closes.
+- **down menu** (wraps top ↔ bottom, touch-scrollable on `emery`/`flint`/`gabbro`):
+  - **Chats** — last 12 `#watch` conversations; select opens the thread with history and lets you keep talking
+  - **Limits** — sketchybar-style graphical bars for claude (orange), codex (cyan), and openrouter (green), showing % left, reset countdown, and a white vertical pace tick; select forces a live refresh
+  - **Alarms / Timers / Reminders / Notes** — local watch lists + timeline pins + live countdown glance
+  - **Reasoning** — cycles hermes's `reasoning_effort` live (`None (fastest)` / `Low` / `Medium` / `High`)
+  - **Confirm voice** — toggles the "Send this?" confirmation screen for both home dictations and chat follow-ups
+- **still does all the bucky stuff:** timers, alarms, weather, phone battery, music controls, app launcher, find my phone, coin flip, beeper/messages, quick launch, quiet time while listening, settings backup/restore.
 
-## Companion Air setup
+---
 
-These live on the always-on MacBook Air (`ssh air`) and back the watchapp:
+## the macbook air side
 
-| Path (Air) | Role |
-| --- | --- |
-| `~/.local/bin/watch-bridge.py` | HTTP bridge on `127.0.0.1:9125` (`com.hritish.watch-bridge`). Handles `/limits`, `/reasoning`, fast paths, `/ask` → Hermes `api_server` (`127.0.0.1:8642`), and parallel Discord thread mirroring. |
-| `~/.local/bin/run-watch-tunnel` | Permanent named Cloudflare Tunnel (`air-watch`, `com.hritish.watch-tunnel`) exposing `watch.hritish.com` → `127.0.0.1:9125`. |
-| `~/.hermes/plugins/watch-capture/__init__.py` | Hermes `pre_gateway_dispatch` hook: files notes/todos/reminders into `~/vault/`, drops `/` commands from the webhook, runs `fast_paths.json` on Discord fallback, skips `[w]` mirrored posts, and hands bridged history to Discord thread continuations. |
-| `~/.hermes/plugins/watch-capture/fast_paths.json` | Live-reloaded JSON regex rules (no restart needed) for zero-LLM commands: `ping`, LED lights (`127.0.0.1:47321` TCP), `t3 limits`, `t3 threads`, `t3 projects`, `t3 show`, `reasoning <level>`. |
-| `~/.local/bin/t3watch` | Stdlib Python CLI for T3 Code on the Air (`projects`, `threads`, `show`, `start`, `send`, `watch`, `limits`). Pulls live Claude cache, live Codex OAuth quota (`chatgpt.com/backend-api/wham/usage`), and OpenRouter weekly budget. |
-| `~/.local/bin/t3limits-sync` | LaunchAgent (`com.hritish.t3limits-sync`, every 2 min) keeping a single Discord snapshot message updated as the offline-from-tunnel fallback for Limits. |
-| `~/.agents/skills/t3-code/SKILL.md` | Teaches Hermes to drive T3 Code threads (including self-developing `~/projects/bedroq`) in one `t3watch` call. |
-| `~/.hermes/config.yaml` | Primary model `openai-codex` (`gpt-6-luna`), OpenRouter fallbacks (`nvidia/nemotron-3.5-lightning`, `anthropic/claude-haiku-5.5`), `#watch` channel prompt (1–2 lines plain text, Romanized Hinglish transliteration, mandatory confirmation before outgoing messages/emails), `text_batch_delay_seconds: 0`, `plugins.auto_apply: false`. |
+everything runs as lightweight `LaunchAgent`s on the air (`ssh air`):
 
-## Build and install
+| what | where on air | what it does |
+| --- | --- | --- |
+| **watch bridge** | `~/.local/bin/watch-bridge.py` (`com.hritish.watch-bridge`) | listens on `127.0.0.1:9125` behind cloudflare; serves `/limits`, `/reasoning`, `/ask`, `/run/:id`, mirrors to discord |
+| **cloudflare tunnel** | `~/.local/bin/run-watch-tunnel` (`com.hritish.watch-tunnel`) | permanent named tunnel (`air-watch`) routing `watch.hritish.com` → `127.0.0.1:9125` |
+| **watch-capture** | `~/.hermes/plugins/watch-capture/__init__.py` | hermes hook for obsidian notes/reminders, discord fallback fast paths, `[w]` mirror skip, discord thread handoff |
+| **fast paths** | `~/.hermes/plugins/watch-capture/fast_paths.json` | live-reloaded json regex rules (lights over tcp `127.0.0.1:47321`, `ping`, `t3watch` shortcuts, `reasoning <level>`) |
+| **t3watch cli** | `~/.local/bin/t3watch` + `~/.agents/skills/t3-code/SKILL.md` | lists/starts/watches t3 code threads on the air and pulls live claude, codex (`chatgpt.com/backend-api/wham/usage`), and openrouter limits |
+| **limits fallback** | `~/.local/bin/t3limits-sync` (`com.hritish.t3limits-sync`) | patches one discord snapshot message every 2 min as fallback if the tunnel is down |
+| **hermes config** | `~/.hermes/config.yaml` | `gpt-6-luna` on `openai-codex` primary, openrouter fallbacks (`nemotron-3.5-lightning`, `claude-haiku-5.5`), local `api_server` on `8642`, `#watch` prompt (plain text, romanized hinglish, confirm before sending messages) |
 
-Needs Pebble SDK 4.44+ / `pebble-tool` 5.1+ and Node 18+. Targets all 6 microphone Pebbles: `basalt`, `chalk`, `diorite`, `emery`, `flint`, `gabbro`.
+---
+
+## build & install
+
+needs pebble sdk 4.44+ (`pebble-tool` 5.1+) and node 18+. builds for all 6 mic pebbles (`basalt`, `chalk`, `diorite`, `emery`, `flint`, `gabbro`).
 
 ```sh
-npm test             # phone-side and plugin tests (162 tests)
-./build.sh           # inject secrets and build build/bedroq.pbw
-./build.sh install   # build and install to the phone over ADB (USB or wireless)
+npm test             # 162 phone/plugin unit tests
+./build.sh           # injects secrets from ~/.config/hermes-watch/ and builds build/bedroq.pbw
+./build.sh install   # builds and installs onto phone over adb (usb or wireless)
 ```
 
-Bump `"version"` in `package.json` before reinstalling, or the Pebble app may keep the cached `.pbw`.
+always bump `"version"` in `package.json` before reinstalling, otherwise the pebble app can hang onto the cached `.pbw`.
 
-### Secrets (`~/.config/hermes-watch/`, mode `600`)
+### secrets (`~/.config/hermes-watch/`, chmod 600)
 
-`build.sh` reads these into gitignored `src/plugin/index.js` and `src/pkjs/secrets.js`; nothing private is committed.
+`build.sh` writes these into gitignored `src/plugin/index.js` and `src/pkjs/secrets.js`:
 
-| File | Used for |
-| --- | --- |
-| `webhook` | Discord `#watch` webhook URL |
-| `readbot-token` | Read-only Discord bot token (Chats + Discord fallback) |
-| `hermes-bot-id` | Hermes's Discord user ID |
-| `watch-channel` | `#watch` channel ID (auto-detected from webhook if omitted) |
-| `limits-msg-id` | Discord snapshot message ID (fallback for Limits) |
-| `bridge-token` | Bearer token for `https://watch.hritish.com` |
-| `bridge-url` | Optional override (defaults to `https://watch.hritish.com`) |
+- `webhook` — discord `#watch` webhook url
+- `readbot-token` — read-only discord bot token (chats + fallback)
+- `hermes-bot-id` — hermes bot user id
+- `watch-channel` — `#watch` channel id
+- `limits-msg-id` — discord snapshot message id (fallback)
+- `bridge-token` — bearer token for `https://watch.hritish.com`
 
-### Wireless ADB
+### wireless adb
 
 ```sh
-adb pair <phone-ip>:<pair-port> <6-digit-code>   # once per Wi-Fi network (keep dialog open)
-adb devices                                      # auto-connects via mDNS
+adb pair <phone-ip>:<pair-port> <6-digit-code>   # once per wifi network (keep the pairing popup open)
+adb devices                                      # auto-connects over mdns
 ./build.sh install
 ```
 
-### Upstream Bucky
-
-Bedroq keeps everything from [Bucky](https://github.com/blacklava2002/Bucky) (local timers, alarms, timeline pins, app glance, weather, phone battery, music, app launcher, Beeper/Messages, coin flip, Quick Launch, Quiet Time while listening, transcript log, settings backup/restore). Pull upstream changes with:
+### pulling bucky updates
 
 ```sh
 git fetch upstream && git merge upstream/main
 ```
 
-## Layout
+---
 
-| Path | What |
+## repo layout
+
+| path | what |
 | --- | --- |
-| `src/c/main.c` | Launch, touch navigation opt-in, settings persistence, AppMessage routing, wakeups, pins, app glance |
-| `src/c/home.c` | Clock, pixel mascot + thought cloud, dark-red loading pill, shared `DictationSession` (borrowed by `chat.c`) |
-| `src/c/chat.c` | Hermes chat bubbles, follow-up dictation, animated typing dots + live tool-progress line |
-| `src/c/threads.c` | Down → Chats list of recent `#watch` threads |
-| `src/c/limits.c` | Down → Limits graphical bars (% left, even-pace tick, reset countdown) |
-| `src/c/menu.c` | Wrap-around Down menu (Chats, Limits, Alarms, Timers, Reminders, Notes, Reasoning, Confirm voice) |
-| `src/c/reply.c` | Two-tone reply screen and "Send this?" confirmation screen (Home + Chat follow-ups + messages) |
-| `src/c/theme.c`, `src/c/brand.h` | Red/black theme, e-paper contrast helpers (`theme_pill_bg`, `theme_muted`) |
-| `src/c/clock.c`, `lists.c`, `ring.c`, `notes.c`, `prompts.c`, `suggest.c`, `sprite.c` | Local timers/alarms/reminders, saved notes, Up prompts, "Did you mean...", sprite loader |
-| `src/pkjs/hermes.js` | `watch.hritish.com` bridge client + Discord fallback, `progressStep` friendly labels, `isNotice` filter, `cleanReply`, `formatLimits`, Chats loader |
-| `src/pkjs/index.js` | Intent router, local Bucky features, settings sync, AppMessage retry queue |
-| `src/plugin/index.template.js` | Bundled Hermes/notes/reminders plugin with `secureStorage` offline queue |
-| `tools/mascot.py` | Pixel-art generator for sprites, thought clouds, chat head and menu icons |
-| `config.html` | Phone settings page (agent, confirm voice, reasoning effort, prompts, aliases, colors, log, backup) |
-| `AGENTS.md`, `docs/HANDOFF.md` | Agent context and full operational handoff for self-development on the Air |
+| `src/c/main.c` | startup, touch nav opt-in, settings persistence, appmessage router, wakeups, pins, glance |
+| `src/c/home.c` | clock, mascot + thought cloud, dark-red loading pill, single shared `DictationSession` |
+| `src/c/chat.c` | chat bubbles, follow-ups, typing dots + grey tool-progress line |
+| `src/c/limits.c` | sketchybar-style graphical usage limits screen |
+| `src/c/threads.c` | down → chats list |
+| `src/c/menu.c` | wrap-around down menu |
+| `src/c/reply.c` | two-tone reply screen & "Send this?" confirmation (home, follow-ups, messages) |
+| `src/c/theme.c`, `src/c/brand.h` | red/black colors and e-paper contrast helpers |
+| `src/pkjs/hermes.js` | `watch.hritish.com` client, discord fallback, friendly tool labels, notice filter, limits formatter, chats |
+| `src/pkjs/index.js` | bucky intent router, settings sync, appmessage retry queue |
+| `src/plugin/index.template.js` | bundled discord plugin + offline queue |
+| `tools/mascot.py` | generates all pixel sprites, clouds, and menu icons |
+| `config.html` | phone settings page |
+| `AGENTS.md`, `docs/HANDOFF.md` | context + handoff notes so t3 code on the air can work on bedroq itself |
 
-## Notes and gotchas
+---
 
-- **One dictation session only:** `home.c` owns the single `DictationSession` and `chat.c` borrows it via `home_dictate_for_chat()`. Creating a second session causes both callbacks to fire on follow-ups.
-- **No non-Latin text on Pebble:** system fonts render Devanagari and emojis as tofu boxes; `hermes.js` strips progress emojis/markdown and Hermes's `#watch` prompt transliterates Hinglish to Latin script.
-- **E-paper contrast:** dark grey directly on red disappears indoors without the backlight, so home loading text sits inside a `GColorDarkCandyAppleRed` pill with regular white text.
-- **Pebble app permissions:** `package.json` requests Internet access for `discord.com` and `watch.hritish.com`; approve both once in the Pebble app if prompted.
+## stuff that bit me (so i don't break it again)
 
-## License and credits
+- **only one `DictationSession`:** `chat.c` borrows `home.c`'s session (`home_dictate_for_chat()`). adding a second one made both fire on every follow-up.
+- **e-paper contrast:** `GColorDarkGray` on `GColorRed` looks fine in a mockup and completely disappears indoors on a real pebble. keep waiting text white inside the `GColorDarkCandyAppleRed` pill.
+- **no emojis or devanagari on watch:** pebble's system fonts render them as empty boxes. `hermes.js` strips progress emojis and `#watch`'s prompt forces romanized hinglish.
+- **don't create the discord thread manually in `watch-bridge`:** hermes's `free_response_auto_thread` already creates one on webhook posts; creating it twice makes discord spawn a second `"🧵 Thread created by Hermes"` thread.
+- **no PyYAML in hermes's plugin loader:** keep `watch-capture` pure python stdlib (`fast_paths.json`, not yaml).
 
-MIT License ([LICENSE](LICENSE)), except the Bobby-derived parts under Apache 2.0 ([NOTICE](NOTICE), [licenses/bobby-apache-2.0.txt](licenses/bobby-apache-2.0.txt)). Built on [Bucky](https://github.com/blacklava2002/Bucky), inspired by [Bobby](https://github.com/pebble-dev/bobby-assistant) and [Billy](https://github.com/TomBolger/Billy).
+---
+
+## license & credits
+
+MIT ([LICENSE](LICENSE)), with bobby-derived parts under Apache 2.0 ([NOTICE](NOTICE), [licenses/bobby-apache-2.0.txt](licenses/bobby-apache-2.0.txt)). built on [Bucky](https://github.com/blacklava2002/Bucky), inspired by [Bobby](https://github.com/pebble-dev/bobby-assistant) and [Billy](https://github.com/TomBolger/Billy).
