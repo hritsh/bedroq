@@ -340,7 +340,9 @@ var PATTERNS = [
   new RegExp('^' + LEAD + 'what time is it (?:in|at) (.+?)' + TAIL + '$'),
   new RegExp('^' + LEAD + 'how late is it (?:in|at) (.+?)' + TAIL + '$'),
   new RegExp('^' + LEAD + '(?:current |local )?time (?:in|at|for) (.+?)' + TAIL + '$'),
-  new RegExp('^' + LEAD + '(?:what(?:s| is) the )?time difference (?:between here and |to |with |in |for )(.+?)' + TAIL + '$')
+  new RegExp('^' + LEAD + '(?:what(?:s| is) the )?time difference (?:between here and |to |with |in |for )(.+?)' + TAIL + '$'),
+  new RegExp('^' + LEAD + '(?:what(?:s| is) )?(.+?) (?:current |local )?time' + TAIL + '$'),
+  new RegExp('^' + LEAD + '(?:current |local )?time (.+?)' + TAIL + '$')
 ];
 
 function cleanPlace(raw) {

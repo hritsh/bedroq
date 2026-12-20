@@ -6,6 +6,11 @@ test('recognizes natural world-time phrasings for cities, countries, and zones',
   assert.deepEqual(worldtime.ask('what time is it in Chicago'), { place: 'chicago', city: 'Chicago', tz: 'America/Chicago' });
   assert.deepEqual(worldtime.ask("What's the time in New York right now?"), { place: 'new york', city: 'New York', tz: 'America/New_York' });
   assert.deepEqual(worldtime.ask('time in Milan'), { place: 'milan', city: 'Milan', tz: 'Europe/Rome' });
+  assert.deepEqual(worldtime.ask('Milan time'), { place: 'milan', city: 'Milan', tz: 'Europe/Rome' });
+  assert.deepEqual(worldtime.ask("what's Chicago time right now"), { place: 'chicago', city: 'Chicago', tz: 'America/Chicago' });
+  assert.deepEqual(worldtime.ask('time Tokyo'), { place: 'tokyo', city: 'Tokyo', tz: 'Asia/Tokyo' });
+  assert.equal(worldtime.ask('tea time'), null);
+  assert.equal(worldtime.ask('quiet time'), null);
   assert.deepEqual(worldtime.ask('What time is it in Germany?'), { place: 'germany', city: 'Germany', tz: 'Europe/Berlin' });
   assert.deepEqual(worldtime.ask('current time in Munich please'), { place: 'munich', city: 'Munich', tz: 'Europe/Berlin' });
   assert.deepEqual(worldtime.ask('how late is it in Tokyo?'), { place: 'tokyo', city: 'Tokyo', tz: 'Asia/Tokyo' });
