@@ -2,9 +2,9 @@
 
 A fork of [Bucky](https://github.com/blacklava2002/Bucky) for Pebble, wired to a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent) on an always-on MacBook Air. Local commands (timers, alarms, reminders, weather, music, battery, app launcher, Beeper texts) stay on the watch and phone. Everything else goes to Hermes and comes back as a chat thread on the watch.
 
-| Home | Thinking | Chat | Menu | Limits | World Time |
-| :---: | :---: | :---: | :---: | :---: | :---: |
-| ![Home](docs/screenshots/home.png) | ![Thinking](docs/screenshots/thinking.png) | ![Chat](docs/screenshots/chat.png) | ![Menu](docs/screenshots/menu.png) | ![Limits](docs/screenshots/limits.png) | ![World Time](docs/screenshots/worldtime.png) |
+| Home | Thinking | Chat | Menu | Ramble | Limits | World Time |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| ![Home](docs/screenshots/home.png) | ![Thinking](docs/screenshots/thinking.png) | ![Chat](docs/screenshots/chat.png) | ![Menu](docs/screenshots/menu.png) | ![Ramble](docs/screenshots/ramble.png) | ![Limits](docs/screenshots/limits.png) | ![World Time](docs/screenshots/worldtime.png) |
 
 ## How it got here
 
@@ -15,6 +15,8 @@ A fork of [Bucky](https://github.com/blacklava2002/Bucky) for Pebble, wired to a
 5. **Limits bars, touch scrolling, and voice confirmation (`0.4.x`).** Opted into Pebble OS touch navigation (`app_touch_navigation_enable(true)`), added a **Limits** screen modeled on my desktop SketchyBar popup (Claude orange, Codex cyan, OpenRouter green — % left, white vertical even-pace tick, reset countdown), and added a **Confirm voice** toggle to the Down menu after Pebble STT mixed Devanagari script into an English WhatsApp message. Also added a notice filter after Hermes's `"Plugins updated automatically"` banner hijacked a reply.
 6. **Cutting dead wait and dynamic reasoning (`0.5.0`).** Profiling a real turn showed ~3.5 s of pure wait: Discord's 1 s text-batching sleep (`text_batch_delay_seconds`) plus Bedroq's 2 s settle timer after Hermes had already replied. Zeroed both for normal short replies, added wrap-around cycling to the Down menu, and added a **Reasoning** row (`None` / `Low` / `Medium` / `High`) that updates `agent.reasoning_effort` in `~/.hermes/config.yaml` with no restart.
 7. **Permanent Cloudflare Tunnel with Discord mirroring (`0.6.0`).** Even after trimming wait timers, Discord webhook POST + auto-thread + read polling added ~2.3 s of transport overhead per turn (2.63 s for a `ping` fast path vs 0.27 s direct). Put a permanent named Cloudflare Tunnel (`watch.hritish.com`) in front of a small Python bridge on the Air (`watch-bridge.py`) talking directly to Hermes's loopback `api_server` (`127.0.0.1:8642`). Fast paths, Limits, and Reasoning now run in ~0.3 s, every LLM turn lands as a native session in the Hermes app (`state.db`), and `watch-bridge` mirrors Q&A into a `#watch` thread in parallel (handing context to `watch-capture` so any thread can still be continued in Discord). If the tunnel is unreachable, Bedroq falls back to Discord automatically.
+8. **Instant World Time and hourly weather (`0.7.x`).** Added a zero-network IANA timezone screen (`"Milan time"`, `"what time is it in Chicago"`) with GMT offsets and a 24-hour day/night diff bar, plus hourly forecast, AQI, UV, and humidity lookups from Pebble's `weather/location` source.
+9. **Ramble long-form voice notes via Parakeet (`0.8.0`).** Built-in Pebble `DictationSession` cuts off after a few seconds or brief pauses. Added a **Ramble** row in the Down menu that uses SDK 4.44's `mic_stream_to_phone_start()` to stream raw 16 kHz PCM to PebbleKit JS for up to 5 minutes with a live timer, uploads over `watch.hritish.com/ramble` (no Tailscale needed), transcribes on the Air with `parakeet-unified-en-0.6b-Q8_0.gguf` via a short-lived `transcribe.cpp` Metal binary (~0.45 s warm, zero idle RAM), and writes directly to `~/vault/Inbox/` with a `#watch` log mirror.
 
 ## Architecture
 
@@ -32,6 +34,8 @@ flowchart TB
         Bridge -->|"POST /reasoning"| Config["~/.hermes/config.yaml"]
         Bridge -->|"POST /ask (fast)"| Fast["fast_paths.json (LEDs, ping, t3watch)"]
         Bridge -->|"POST /ask (LLM)"| API["Hermes api_server (:8642)"]
+        Bridge -->|"POST /ramble (WAV)"| Parakeet["parakeet-transcribe (Parakeet 0.6B Metal)"]
+        Parakeet --> Vault
         Bridge -.->|"parallel thread mirror + handoff"| Discord
 
         Discord <--> GW["Hermes Gateway + watch-capture"]
@@ -75,6 +79,7 @@ sequenceDiagram
 - **World Time:** ask `"what time is it in <city/country/timezone>"` (e.g. Chicago, Milan, Germany, Munich, Tokyo) for an instant local lookup (zero network, automatic DST) showing both clocks, GMT offsets, day boundary (`-1d`/`+1d`), and a 24-hour day/night timeline graphic with the time-diff badge.
 - **Down menu** (wraps top to bottom, touch-scrollable on `emery`, `flint`, `gabbro`):
   - **Chats:** last 12 `#watch` threads; Select loads history and continues the conversation.
+  - **Ramble:** raw watch mic streaming (`mic_stream_to_phone_start`, up to 5 min) with a live timer. Select stops and uploads to `watch.hritish.com/ramble` → local Parakeet 0.6B on the Air → Obsidian `~/vault/Inbox/` + on-watch Notes list. Back cancels.
   - **Limits:** Claude (orange), Codex (cyan), OpenRouter (green) — % remaining bar, white vertical even-pace tick, reset countdown. Select forces a live refresh.
   - **Alarms / Timers / Reminders / Notes:** local watch lists with timeline pins and live app-glance countdowns.
   - **Reasoning:** cycles `None (fastest)` / `Low` / `Medium` / `High` live on Hermes; synced with phone settings.
@@ -86,7 +91,8 @@ Everything from Bucky still works unchanged (weather — now with hourly time qu
 
 | Path on Air | What |
 | --- | --- |
-| `~/.local/bin/watch-bridge.py` | HTTP bridge on `127.0.0.1:9125` (`com.hritish.watch-bridge`). Serves `/limits`, `/reasoning`, `/ask`, `/run/:id`, and mirrors to `#watch`. |
+| `~/.local/bin/watch-bridge.py` | HTTP bridge on `127.0.0.1:9125` (`com.hritish.watch-bridge`). Serves `/limits`, `/reasoning`, `/ask`, `/run/:id`, `/ramble`, and mirrors to `#watch`. |
+| `~/.local/bin/parakeet-transcribe` | Short-lived C CLI linking `transcribe.cpp` (`libtranscribe.dylib` + Metal) against `~/.t3/userdata/speech/models/parakeet-unified-en-0.6b-Q8_0.gguf` (~0.45 s warm, frees RAM on exit). |
 | `~/.local/bin/run-watch-tunnel` | Permanent named Cloudflare Tunnel `air-watch` (`com.hritish.watch-tunnel`), routing `watch.hritish.com` to `127.0.0.1:9125`. |
 | `~/.hermes/plugins/watch-capture/__init__.py` | `pre_gateway_dispatch` hook: Obsidian notes/reminders, Discord fallback fast paths, `/` command block, `[w]` mirror skip, Discord continuation context handoff. |
 | `~/.hermes/plugins/watch-capture/fast_paths.json` | Reloaded on mtime (no restart): `ping`, LED lights (`127.0.0.1:47321` TCP), `t3 limits`, `t3 threads`, `t3 projects`, `t3 show`, `reasoning <level>`. |
@@ -100,7 +106,7 @@ Everything from Bucky still works unchanged (weather — now with hourly time qu
 Needs Pebble SDK 4.44+ (`pebble-tool` 5.1+) and Node 18+. Targets `basalt`, `chalk`, `diorite`, `emery`, `flint`, `gabbro`.
 
 ```bash
-npm test             # 162 unit tests
+npm test             # 171 unit tests
 ./build.sh           # inject secrets and build build/bedroq.pbw
 ./build.sh install   # build and install over ADB (USB or wireless)
 ```
@@ -141,10 +147,14 @@ git fetch upstream && git merge upstream/main
 | `src/c/home.c` | Clock, pixel mascot + thought cloud, dark-red loading pill, shared `DictationSession` |
 | `src/c/chat.c` | Chat bubbles, follow-up dictation, typing dots + grey tool-progress line |
 | `src/c/limits.c` | SketchyBar-style graphical Limits screen |
+| `src/c/ramble.c` | Long-form Ramble recorder using SDK 4.44 `mic_stream_to_phone_start()` |
+| `src/c/worldtime.c` | Instant graphical World Time screen with 24h day/night diff bar |
 | `src/c/threads.c` | Down → Chats list |
 | `src/c/menu.c` | Wrap-around Down menu |
 | `src/c/reply.c` | Two-tone reply screen and "Send this?" confirmation |
 | `src/c/theme.c`, `src/c/brand.h` | Red/black palette and e-paper contrast helpers |
+| `src/pkjs/ramble.js` | `audiostream` PCM buffer, WAV/base64 encoder, `watch.hritish.com/ramble` uploader |
+| `src/pkjs/worldtime.js` | Local zero-network IANA timezone lookup and formatter |
 | `src/pkjs/hermes.js` | `watch.hritish.com` client, Discord fallback, friendly tool labels, notice filter, limits formatter, Chats |
 | `src/pkjs/index.js` | Local intent router, settings sync, AppMessage retries |
 | `src/plugin/index.template.js` | Bundled Discord plugin with offline queue |

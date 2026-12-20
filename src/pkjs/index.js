@@ -19,6 +19,7 @@ var transcripts = require('./transcripts');
 var sources = require('./sources');
 var coin = require('./coin');
 var worldtime = require('./worldtime');
+var rambleMod = require('./ramble');
 var hermes = require('./hermes'); // Bedroq: Hermes replies and the offline queue
 
 var AGENT_ACTION = 'send_to_agent';
@@ -1061,6 +1062,19 @@ function syncPins(text) {
   log('pins: ' + next.pins.length + ' up, ' + next.remove.length + ' down');
 }
 
+// Ramble long-form voice notes (ramble.js): streams raw PCM to watch.hritish.com/ramble.
+var ramble = rambleMod.create({
+  log: log,
+  onNoteSaved: function (text) { send({ NOTE_SAVED: clip(text, 159) }); },
+  sendResult: function (reqId, ok, headline, body) {
+    send({ RAMBLE: 2, REQ_ID: reqId, RESULT_OK: ok, RESULT_TEXT: clip(headline, 46), REPLY: clip(body, 880) });
+  }
+});
+
+Pebble.addEventListener('audiostreamstart', function (e) { ramble.onStart(e); });
+Pebble.addEventListener('audiostream', function (e) { ramble.onData(e); });
+Pebble.addEventListener('audiostreamstop', function () { ramble.onStop(); });
+
 Pebble.addEventListener('ready', function () {
   var agents = listAgents();
   log('ready; agents: ' + agents.map(function (a) { return a.name; }).join(', '));
@@ -1136,6 +1150,10 @@ Pebble.addEventListener('appmessage', function (e) {
   }
   if (payload.CONFIRM_SEND !== undefined) {
     confirmMessage(payload.CONFIRM_SEND | 0);
+    return;
+  }
+  if (payload.RAMBLE !== undefined) {
+    ramble.handleAction(payload.RAMBLE | 0, payload.REQ_ID | 0);
     return;
   }
   if (payload.TRANSCRIPT !== undefined) {

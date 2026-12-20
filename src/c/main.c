@@ -139,6 +139,14 @@ bool comm_request_limits(bool refresh) {
   return app_message_outbox_send() == APP_MSG_OK;
 }
 
+bool comm_ramble_action(int action, int32_t request_id) {
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
+  dict_write_int8(iter, MESSAGE_KEY_RAMBLE, (int8_t)action);
+  if (request_id > 0) dict_write_int32(iter, MESSAGE_KEY_REQ_ID, request_id);
+  return app_message_outbox_send() == APP_MSG_OK;
+}
+
 bool comm_open_thread(int index, int32_t request_id) {
   DictionaryIterator *iter;
   if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
@@ -352,6 +360,13 @@ static void prv_inbox(DictionaryIterator *iter, void *ctx) {
   }
   if (dict_find(iter, MESSAGE_KEY_WORLD_TIME)) {
     home_handle_worldtime(request_id, prv_string(iter, MESSAGE_KEY_WORLD_TIME));
+    return;
+  }
+  if (dict_find(iter, MESSAGE_KEY_RAMBLE)) {
+    ramble_handle_result(request_id,
+                         (int)prv_int(iter, MESSAGE_KEY_RESULT_OK, 0),
+                         prv_string(iter, MESSAGE_KEY_RESULT_TEXT),
+                         prv_string(iter, MESSAGE_KEY_REPLY));
     return;
   }
   if (dict_find(iter, MESSAGE_KEY_RESULT_OK)) {

@@ -4,10 +4,10 @@
 static Window *s_window;
 static StatusBarLayer *s_status;
 static MenuLayer *s_menu;
-#define ROWS 8
+#define ROWS 9
 static GBitmap *s_icons[6];
 
-static const char *const TITLES[ROWS] = { "Chats", "Limits", "Alarms", "Timers", "Reminders", "Notes", "Reasoning", "Confirm voice" };
+static const char *const TITLES[ROWS] = { "Chats", "Ramble", "Limits", "Alarms", "Timers", "Reminders", "Notes", "Reasoning", "Confirm voice" };
 static const ClockKind KINDS[3] = { ClockKindAlarm, ClockKindTimer, ClockKindReminder };
 
 static uint16_t prv_rows(MenuLayer *menu, uint16_t section, void *ctx) {
@@ -22,29 +22,33 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, voi
     return;
   }
   if (index->row == 1) {
-    menu_cell_basic_draw(ctx, cell, TITLES[1], "Claude & Codex", s_icons[1]);
+    menu_cell_basic_draw(ctx, cell, TITLES[1], "Long note (Parakeet)", s_icons[5]);
     return;
   }
-  if (index->row == 6) {
-    menu_cell_basic_draw(ctx, cell, TITLES[6], settings_reasoning_name(), NULL);
+  if (index->row == 2) {
+    menu_cell_basic_draw(ctx, cell, TITLES[2], "Claude & Codex", s_icons[1]);
     return;
   }
   if (index->row == 7) {
-    menu_cell_basic_draw(ctx, cell, TITLES[7], settings_confirm() ? "On (ask first)" : "Off", NULL);
+    menu_cell_basic_draw(ctx, cell, TITLES[7], settings_reasoning_name(), NULL);
     return;
   }
-  if (index->row == 5) {
+  if (index->row == 8) {
+    menu_cell_basic_draw(ctx, cell, TITLES[8], settings_confirm() ? "On (ask first)" : "Off", NULL);
+    return;
+  }
+  if (index->row == 6) {
     count = notes_count();
     if (count) snprintf(subtitle, sizeof(subtitle), "%d saved", count);
-    menu_cell_basic_draw(ctx, cell, TITLES[index->row], count ? subtitle : NULL, s_icons[index->row]);
+    menu_cell_basic_draw(ctx, cell, TITLES[6], count ? subtitle : NULL, s_icons[5]);
     return;
   }
-  ClockKind kind = KINDS[index->row - 2];
+  ClockKind kind = KINDS[index->row - 3];
   for (int i = 0; i < clock_count(); i++) {
     if (clock_get(i)->kind == kind) count++;
   }
   if (count) snprintf(subtitle, sizeof(subtitle), "%d set", count);
-  menu_cell_basic_draw(ctx, cell, TITLES[index->row], count ? subtitle : NULL, s_icons[index->row]);
+  menu_cell_basic_draw(ctx, cell, TITLES[index->row], count ? subtitle : NULL, s_icons[index->row - 1]);
 }
 
 static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
@@ -53,24 +57,28 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
     return;
   }
   if (index->row == 1) {
+    ramble_window_push();
+    return;
+  }
+  if (index->row == 2) {
     limits_window_push();
     return;
   }
-  if (index->row == 6) {
+  if (index->row == 7) {
     settings_cycle_reasoning();
     menu_layer_reload_data(menu);
     return;
   }
-  if (index->row == 7) {
+  if (index->row == 8) {
     settings_toggle_confirm();
     menu_layer_reload_data(menu);
     return;
   }
-  if (index->row == 5) {
+  if (index->row == 6) {
     notes_list_push();
     return;
   }
-  clock_list_push(KINDS[index->row - 2]);
+  clock_list_push(KINDS[index->row - 3]);
 }
 
 static void prv_up(ClickRecognizerRef rec, void *ctx) {
