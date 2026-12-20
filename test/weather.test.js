@@ -73,3 +73,52 @@ test('weather providers from the plugin list', () => {
   ]);
   assert.deepEqual(list.map((p) => p.name), ['Weather', 'MET Norway Weather']);
 });
+
+test('hourly forecasts at specific times and relative hours', () => {
+  const hourly = (vals, shape = 'shortText') => ({ series: { start: midnight, stepSec: 3600, [shape]: { values: vals } } });
+  const temps = Array.from({ length: 48 }, (_, i) => `${60 + (i % 12)}°F`);
+  const conds = Array.from({ length: 48 }, (_, i) => (i === 18 ? 'Clear' : 'Partly cloudy'));
+  const precip = Array.from({ length: 48 }, (_, i) => (i === 18 ? 10 : 60));
+  const loc = {
+    properties: {
+      ...LOCATION.properties,
+      hourly_temperature: hourly(temps),
+      hourly_condition: hourly(conds),
+      hourly_precipitation: hourly(precip, 'numericValue'),
+    },
+  };
+  const q6 = ask("what's the temp gonna be at 6pm?", WED);
+  assert.equal(q6.day, 0);
+  assert.equal(typeof q6.at, 'number');
+  const r6 = describe(loc, q6, WED);
+  assert.equal(r6.headline, '6:00 PM: 66°, Clear');
+  assert.match(r6.body, /5pm 65° · 6pm 66° · 7pm 67°/);
+
+  const qRel = ask('weather in 3 hours', WED);
+  assert.equal(describe(loc, qRel, WED).headline, '6:00 PM: 66°, Clear');
+
+  const qRain = ask('will it rain at 7pm?', WED);
+  assert.equal(describe(loc, qRain, WED).headline, 'Yes, bring an umbrella');
+});
+
+test('AQI, UV, and humidity from weather source (with fallback when missing)', () => {
+  assert.deepEqual(ask("what's the aqi?", WED), { day: 'now', topic: 'aqi' });
+  assert.deepEqual(ask('how is the air quality', WED), { day: 'now', topic: 'aqi' });
+  assert.deepEqual(ask('what is the uv index', WED), { day: 'now', topic: 'uv' });
+  assert.deepEqual(ask('how humid is it', WED), { day: 'now', topic: 'humidity' });
+
+  const loc = {
+    properties: {
+      ...LOCATION.properties,
+      aqi: { numericValue: { value: 42 } },
+      uv_index: { numericValue: { value: 7 } },
+      humidity: { numericValue: { value: 58 } },
+    },
+  };
+  assert.equal(describe(loc, ask("what's the aqi?", WED), WED).headline, 'AQI 42, Good');
+  assert.equal(describe(loc, ask('what is the uv index', WED), WED).headline, 'UV 7, High');
+  assert.equal(describe(loc, ask('how humid is it', WED), WED).headline, 'Humidity 58%');
+
+  // When provider lacks AQI, signal fallback to agent rather than erroring
+  assert.deepEqual(describe(LOCATION, ask("what's the aqi?", WED), WED), { fallback: true });
+});

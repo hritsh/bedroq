@@ -366,7 +366,7 @@ function handleTranscript(text, requestId) {
   }
   var weatherAsk = enabled('weather') ? weather.ask(text, new Date()) : null;
   if (weatherAsk) {
-    answerWeather(weatherAsk, requestId);
+    answerWeather(weatherAsk, requestId, text, agents);
     return;
   }
   var phoneAsk = enabled('battery') ? phone.ask(text) : null;
@@ -796,10 +796,15 @@ var WEATHER_ERRORS = {
   UNSUPPORTED: ['Pebble app too old', 'Update the Pebble app to get weather.']
 };
 
-function answerWeather(question, requestId) {
+function answerWeather(question, requestId, rawText, agents) {
   result(requestId, 2, 'Checking the weather...', '');
   weather.read(load(STORE.weather, '') || null, function (err, location) {
     var answer = err ? null : weather.describe(location, question, new Date());
+    if (answer && answer.fallback && rawText) {
+      // Provider lacks this metric (e.g. AQI): let the agent answer instead of failing.
+      sendToAgent(selectedAgent(agents || listAgents()), rawText, requestId);
+      return;
+    }
     if (!answer) {
       var why = WEATHER_ERRORS[(err && err.code) || 'TIMEOUT'] || ['No weather', (err && err.message) || 'The weather provider had no forecast.'];
       if (!err) why = ['No weather yet', 'The weather provider has nothing yet. Try again in a minute.'];

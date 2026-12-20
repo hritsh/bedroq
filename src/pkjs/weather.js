@@ -12,10 +12,16 @@ var prefs = require('./prefs');
 var DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 var SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 var DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+var NUM_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
 
-var PROPERTIES = ['name', 'temperature', 'feels_like', 'high', 'low', 'condition', 'condition_code',
+var BASE_PROPERTIES = ['name', 'temperature', 'feels_like', 'high', 'low', 'condition', 'condition_code',
   'precipitation', 'daily_high', 'daily_low', 'daily_condition', 'daily_condition_code',
   'daily_precipitation', 'wind_speed', 'sunrise', 'sunset', 'daily_sunrise', 'daily_sunset'];
+
+var PROPERTIES = BASE_PROPERTIES.concat([
+  'hourly_temperature', 'hourly_condition', 'hourly_condition_code', 'hourly_precipitation',
+  'uv_index', 'humidity', 'aqi', 'air_quality', 'air_quality_index'
+]);
 
 function normalize(text) {
   return String(text || '').toLowerCase().replace(/[’']/g, '').replace(/[,!?.]/g, ' ')
@@ -24,20 +30,61 @@ function normalize(text) {
 
 // Asks that start like an errand or a message are for the agent, even if they mention rain.
 var NOT_A_QUESTION = /^(?:add|remind|note|send|text|email|message|tell|ask|set|put|write|create|schedule|cancel|delete|call)\b/;
-var QUESTION = new RegExp('^(?:(?:ok|okay|hey|' + brand.wake + '|so|and)\\s+)*(?:what|whats|how|hows|will|would|is|isnt|does|do|should|shall|am|any|gonna|need|do i need|tell me|give me)\\b');
-var ALWAYS = /\b(?:weather|forecast)\b/;
-var TOPIC = /\b(?:umbrella|rain|raining|rainy|snow|snowing|snowy|jacket|coat|sweater|temperature|temp|hot|cold|warm|chilly|freezing|sunny|cloudy|degrees)\b/;
+var QUESTION = new RegExp('^(?:(?:ok|okay|hey|' + brand.wake + '|so|and)\\s+)*(?:what|whats|how|hows|will|would|is|isnt|does|do|should|shall|am|any|gonna|need|do i need|tell me|give me|check)\\b');
+var ALWAYS = /\b(?:weather|forecast|aqi|air quality|uv index)\b/;
+var TOPIC = /\b(?:umbrella|rain|raining|rainy|snow|snowing|snowy|jacket|coat|sweater|temperature|temp|hot|cold|warm|chilly|freezing|sunny|cloudy|degrees|humid|humidity|uv|pollution)\b/;
 var ITS = new RegExp('^(?:(?:ok|okay|hey|' + brand.wake + ')\\s+)*(?:is it|it is|its|will it)\\b');
 
-// Returns null, or { day: 'now' | 0..6 days ahead | 'week', topic: 'rain' | 'snow' | 'sunrise' | 'sunset' | '' }.
+// Parse a specific time ("at 6pm", "at 8 30 tonight", "at 14:00", "in 3 hours") relative to now + day.
+function parseTargetTime(t, day, now) {
+  var rel = /\bin (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+) hours?\b/.exec(t);
+  if (rel) {
+    var hrs = NUM_WORDS[rel[1]] || parseInt(rel[1], 10);
+    if (hrs > 0 && hrs <= 48) {
+      return Math.round((now.getTime() + hrs * 3600000) / 1000);
+    }
+  }
+  var m = /\b(?:at|around|by|for) (\d{1,2})(?::|\s+)(\d{2})\s*(am|pm|a m|p m)?\b/.exec(t) ||
+          /\b(?:at|around|by|for) (\d{1,2})\s*(am|pm|a m|p m)\b/.exec(t) ||
+          /\b(?:at|around|by) (\d{1,2})\b(?:\s+(?:oclock|tonight|this evening|this afternoon|this morning|tomorrow|today))?/.exec(t);
+  if (!m) return null;
+  var h = parseInt(m[1], 10);
+  var mi = m[3] !== undefined ? parseInt(m[2], 10) : 0;
+  var mer = m[3] !== undefined ? m[3] : (m[2] && /^[ap]/i.test(m[2]) ? m[2] : '');
+  if (h > 23 || mi > 59) return null;
+  if (mer) {
+    var pm = /^p/i.test(mer);
+    if (h === 12) h = pm ? 12 : 0;
+    else if (pm && h < 12) h += 12;
+  } else if (h >= 1 && h <= 12) {
+    if (/\b(?:tonight|evening|afternoon)\b/.test(t) && h < 12) h += 12;
+    else if (/\bmorning\b/.test(t) && h === 12) h = 0;
+    else if (day === 'now' || day === 0) {
+      if (h < 12 && (h < now.getHours() || (h === now.getHours() && mi <= now.getMinutes()))) h += 12;
+    } else if (h <= 6) {
+      h += 12;
+    }
+  }
+  var dOff = typeof day === 'number' ? day : 0;
+  var target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dOff, h, mi, 0);
+  if (dOff === 0 && target.getTime() < now.getTime() - 1800000) {
+    target = new Date(target.getTime() + 86400000);
+  }
+  return Math.round(target.getTime() / 1000);
+}
+
+// Returns null, or { day: 'now' | 0..6 days ahead | 'week', topic: 'rain'|'snow'|'sunrise'|'sunset'|'aqi'|'uv'|'humidity'|'', [at: unixSec] }.
 function ask(text, now) {
   var t = normalize(text);
   if (!t || NOT_A_QUESTION.test(t)) return null;
   var sun = /\bsun\s?rise\b|\bsun (?:come|comes|coming) up\b|\bsun up\b/.test(t) ? 'sunrise'
     : /\bsun\s?set\b|\bsun (?:go|goes|going) down\b|\bsundown\b/.test(t) ? 'sunset' : '';
-  var weathery = sun || ALWAYS.test(t) || (TOPIC.test(t) && (QUESTION.test(t) || ITS.test(t)));
+  var special = /\b(?:aqi|air quality|pollution)\b/.test(t) ? 'aqi'
+    : /\b(?:uv index|uv)\b/.test(t) ? 'uv'
+    : /\b(?:humid|humidity)\b/.test(t) ? 'humidity' : '';
+  var weathery = sun || special || ALWAYS.test(t) || (TOPIC.test(t) && (QUESTION.test(t) || ITS.test(t)));
   if (!weathery) return null;
-  var topic = sun || (/\b(?:umbrella|rain|raining|rainy|wet)\b/.test(t) ? 'rain'
+  var topic = sun || special || (/\b(?:umbrella|rain|raining|rainy|wet)\b/.test(t) ? 'rain'
     : /\b(?:snow|snowing|snowy)\b/.test(t) ? 'snow' : '');
   var day = 'now';
   var weekday = -1;
@@ -51,8 +98,18 @@ function ask(text, now) {
   else if (weekday >= 0) day = (weekday - now.getDay() + 7) % 7 + (/\bnext\b/.test(t) && weekday === now.getDay() ? 7 : 0);
   else if (/\b(?:today|tonight|this (?:morning|afternoon|evening))\b/.test(t)) day = 0;
   if (/\bday after tomorrow\b/.test(t)) day = 2;
-  if (day === 'now' && topic) day = 0;  // "will it rain?" is about the rest of today
-  return { day: day, topic: topic };
+
+  var at = (!sun && !special && day !== 'week') ? parseTargetTime(t, day, now) : null;
+  if (day === 'now' && topic && !special) day = 0;  // "will it rain?" is about the rest of today
+  var out = { day: day, topic: topic };
+  if (at !== null) {
+    var targetDay = new Date(at * 1000);
+    var todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var targetMid = new Date(targetDay.getFullYear(), targetDay.getMonth(), targetDay.getDate()).getTime();
+    out.day = Math.max(0, Math.round((targetMid - todayMid) / 86400000));
+    out.at = at;
+  }
+  return out;
 }
 
 function text(property, shape) {
@@ -78,6 +135,22 @@ function dayValue(property, shape, daysAhead, now) {
   return value === null || value === undefined ? null : value;
 }
 
+// Nearest slot in an hourly series for a unix timestamp `atSec`.
+function hourIndex(property, atSec) {
+  var series = property && property.series;
+  if (!series || series.start === undefined || !series.stepSec) return -1;
+  return Math.round((atSec - series.start) / series.stepSec);
+}
+
+function seriesAt(property, shape, index) {
+  var series = property && property.series;
+  if (!series || index < 0) return null;
+  var values = series[shape] && series[shape].values;
+  if (!values || index >= values.length) return null;
+  var value = values[index];
+  return value === null || value === undefined ? null : value;
+}
+
 // "72°F" -> "72°": the unit is the user's own, so it only adds width on the watch.
 function deg(t) {
   return String(t || '').replace(/°\s*[FC]$/i, '°');
@@ -98,6 +171,30 @@ function chanceLine(chance) {
   return chance === null ? '' : Math.round(chance) + '% chance of rain.';
 }
 
+function aqiLabel(n) {
+  if (n <= 50) return 'Good';
+  if (n <= 100) return 'Moderate';
+  if (n <= 150) return 'Sensitive';
+  if (n <= 200) return 'Unhealthy';
+  if (n <= 300) return 'Very unhealthy';
+  return 'Hazardous';
+}
+
+function uvLabel(n) {
+  if (n <= 2) return 'Low';
+  if (n <= 5) return 'Moderate';
+  if (n <= 7) return 'High';
+  if (n <= 10) return 'Very high';
+  return 'Extreme';
+}
+
+function shortHour(tsSec) {
+  var d = new Date(tsSec * 1000);
+  if (prefs.get().clock === '24h') return ('0' + d.getHours()).slice(-2) + ':00';
+  var h = d.getHours();
+  return ((h % 12) || 12) + (h < 12 ? 'am' : 'pm');
+}
+
 // Yes / maybe / no for rain or snow, from the chance and the condition.
 function verdict(topic, chance, code) {
   code = String(code || '');
@@ -115,13 +212,50 @@ function verdict(topic, chance, code) {
   return 'Probably not';
 }
 
-// Turns one location's properties into { headline, body } for the reply screen.
+// Turns one location's properties into { headline, body } (or { fallback: true } if the
+// provider lacks the requested specialized field like AQI so the agent can answer instead).
 function describe(location, question, now) {
   var p = (location && location.properties) || {};
   var place = text(p.name);
   var where = place ? 'In ' + place + '.' : '';
   var lines = [];
   var headline;
+
+  if (question.topic === 'aqi') {
+    var aqiProp = p.aqi || p.air_quality || p.air_quality_index;
+    var aqiNum = number(aqiProp);
+    var aqiTxt = text(aqiProp);
+    if (aqiNum === null && !aqiTxt) return { fallback: true };
+    var rating = aqiNum !== null ? aqiLabel(aqiNum) : '';
+    headline = aqiNum !== null ? ('AQI ' + Math.round(aqiNum) + ', ' + rating) : ('AQI: ' + aqiTxt);
+    lines.push(aqiTxt && aqiNum !== null && aqiTxt !== String(Math.round(aqiNum)) ? aqiTxt + '.' : 'Air quality is ' + (rating || aqiTxt).toLowerCase() + '.');
+    if (where) lines.push(where);
+    return { headline: headline, body: lines.join(' ') };
+  }
+
+  if (question.topic === 'uv') {
+    var uvNum = number(p.uv_index);
+    var uvTxt = text(p.uv_index);
+    if (uvNum === null && !uvTxt) return { fallback: true };
+    var uRating = uvNum !== null ? uvLabel(uvNum) : '';
+    headline = uvNum !== null ? ('UV ' + Math.round(uvNum) + ', ' + uRating) : ('UV: ' + uvTxt);
+    lines.push('UV index is ' + (uvNum !== null ? Math.round(uvNum) + ' (' + uRating + ')' : uvTxt) + '.');
+    if (where) lines.push(where);
+    return { headline: headline, body: lines.join(' ') };
+  }
+
+  if (question.topic === 'humidity') {
+    var humNum = number(p.humidity);
+    var humTxt = text(p.humidity);
+    if (humNum === null && !humTxt) return { fallback: true };
+    var hDisp = humTxt || (Math.round(humNum) + '%');
+    headline = 'Humidity ' + hDisp;
+    var curT = text(p.temperature) || prefs.temperature(number(p.temperature));
+    var curC = text(p.condition);
+    if (curT || curC) lines.push([deg(curT), curC].filter(Boolean).join(', ') + '.');
+    if (where) lines.push(where);
+    return { headline: headline, body: lines.join(' ') };
+  }
 
   if (question.topic === 'sunrise' || question.topic === 'sunset') {
     var day0 = question.day === 'now' || question.day === 'week' ? 0 : question.day;
@@ -132,6 +266,48 @@ function describe(location, question, now) {
     headline = word + ' ' + prefs.time(new Date(at * 1000));
     lines.push(dayWord(day0, now) + (place ? ' in ' + place : '') + '.');
     return { headline: headline, body: lines.join(' ') };
+  }
+
+  // Specific hour forecast ("what's the temp gonna be at 6pm?", "will it rain at 7pm?")
+  if (typeof question.at === 'number') {
+    var idx = hourIndex(p.hourly_temperature, question.at);
+    if (idx < 0) idx = hourIndex(p.hourly_condition, question.at);
+    var hTemp = seriesAt(p.hourly_temperature, 'shortText', idx);
+    if (!hTemp) {
+      var hNum = seriesAt(p.hourly_temperature, 'numericValue', idx);
+      if (typeof hNum === 'number') hTemp = prefs.temperature(hNum);
+    }
+    var hCond = seriesAt(p.hourly_condition, 'shortText', idx);
+    var hCode = seriesAt(p.hourly_condition_code, 'longText', idx);
+    var hChance = seriesAt(p.hourly_precipitation, 'numericValue', idx);
+    if (hTemp || hCond) {
+      var atLabel = prefs.time(new Date(question.at * 1000));
+      var prefix = question.day > 0 ? dayWord(question.day, now) + ' ' + atLabel : atLabel;
+      if (question.topic === 'rain' || question.topic === 'snow') {
+        headline = verdict(question.topic, hChance, hCode);
+        lines.push(prefix + ': ' + [deg(hTemp), hCond].filter(Boolean).join(', ') + '.');
+      } else {
+        headline = prefix + ': ' + [deg(hTemp), hCond].filter(Boolean).join(', ');
+        // Show surrounding 3-hour trend when available
+        var trend = [];
+        var series = p.hourly_temperature && p.hourly_temperature.series;
+        if (series && series.stepSec) {
+          for (var off = -1; off <= 1; off++) {
+            var tv = seriesAt(p.hourly_temperature, 'shortText', idx + off);
+            if (!tv) {
+              var tn = seriesAt(p.hourly_temperature, 'numericValue', idx + off);
+              if (typeof tn === 'number') tv = prefs.temperature(tn);
+            }
+            if (tv) trend.push(shortHour(series.start + (idx + off) * series.stepSec) + ' ' + deg(tv));
+          }
+        }
+        if (trend.length > 1) lines.push(trend.join(' · ') + '.');
+      }
+      if (chanceLine(hChance)) lines.push(chanceLine(hChance));
+      if (where) lines.push(where);
+      return { headline: headline, body: lines.join(' ') };
+    }
+    // Fall through to daily forecast if hourly doesn't cover that far out
   }
 
   if (question.day === 'week') {
@@ -208,8 +384,16 @@ function providers(plugins) {
 }
 
 // One reading of the weather source. Calls done(err, location).
+// Retries with BASE_PROPERTIES if a strict provider rejects optional hourly/AQI properties.
 function read(pluginUuid, done) {
   sources.read({ category: 'weather', item: 'location', properties: PROPERTIES, plugin: pluginUuid }, function (err, location) {
+    if (err && (err.code === 'INVALID_ARGS' || err.code === 'INVALID_REQUEST')) {
+      sources.read({ category: 'weather', item: 'location', properties: BASE_PROPERTIES, plugin: pluginUuid }, function (err2, loc2) {
+        if (err2 && err2.code === 'NO_DATA') err2 = { code: 'NO_LOCATION' };
+        done(err2, loc2);
+      });
+      return;
+    }
     if (err && err.code === 'NO_DATA') err = { code: 'NO_LOCATION' };
     done(err, location);
   });

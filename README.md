@@ -80,7 +80,7 @@ sequenceDiagram
   - **Reasoning:** cycles `None (fastest)` / `Low` / `Medium` / `High` live on Hermes; synced with phone settings.
   - **Confirm voice:** toggles the "Send this?" check for both Home dictations and Chat follow-ups; synced with phone settings.
 
-Everything from Bucky still works unchanged (weather, phone battery, music, app launcher, Find My Phone, Beeper/Messages with aliases, coin flip, Quick Launch, Quiet Time while listening, transcript log, settings backup/restore).
+Everything from Bucky still works unchanged (weather — now with hourly time queries like `"temp at 6pm"`, AQI, UV, and humidity — phone battery, music, app launcher, Find My Phone, Beeper/Messages with aliases, coin flip, Quick Launch, Quiet Time while listening, transcript log, settings backup/restore).
 
 ## Air setup
 
