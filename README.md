@@ -2,9 +2,9 @@
 
 A fork of [Bucky](https://github.com/blacklava2002/Bucky) for Pebble, wired to a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent) on an always-on MacBook Air. Local commands (timers, alarms, reminders, weather, music, battery, app launcher, Beeper texts) stay on the watch and phone. Everything else goes to Hermes and comes back as a chat thread on the watch.
 
-| Home | Thinking | Chat | Menu | Limits |
-| :---: | :---: | :---: | :---: | :---: |
-| ![Home](docs/screenshots/home.png) | ![Thinking](docs/screenshots/thinking.png) | ![Chat](docs/screenshots/chat.png) | ![Menu](docs/screenshots/menu.png) | ![Limits](docs/screenshots/limits.png) |
+| Home | Thinking | Chat | Menu | Limits | World Time |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| ![Home](docs/screenshots/home.png) | ![Thinking](docs/screenshots/thinking.png) | ![Chat](docs/screenshots/chat.png) | ![Menu](docs/screenshots/menu.png) | ![Limits](docs/screenshots/limits.png) | ![World Time](docs/screenshots/worldtime.png) |
 
 ## How it got here
 
@@ -72,6 +72,7 @@ sequenceDiagram
 
 - **Home:** big clock, pixel mascot, Up = example prompts, Select = talk, Down = menu. While waiting, a dark-red pill under the clock shows the active tool step (`Checking email...`, `Reading webpage...`, `Starting T3 thread...`).
 - **Chat:** red header with her head over a white bubble page. Select dictates a follow-up in the same thread; Up/Down or touch swipes scroll.
+- **World Time:** ask `"what time is it in <city/country/timezone>"` (e.g. Chicago, Milan, Germany, Munich, Tokyo) for an instant local lookup (zero network, automatic DST) showing both clocks, GMT offsets, day boundary (`-1d`/`+1d`), and a 24-hour day/night timeline graphic with the time-diff badge.
 - **Down menu** (wraps top to bottom, touch-scrollable on `emery`, `flint`, `gabbro`):
   - **Chats:** last 12 `#watch` threads; Select loads history and continues the conversation.
   - **Limits:** Claude (orange), Codex (cyan), OpenRouter (green) — % remaining bar, white vertical even-pace tick, reset countdown. Select forces a live refresh.

@@ -350,6 +350,10 @@ static void prv_inbox(DictionaryIterator *iter, void *ctx) {
     home_handle_coin(request_id, (int)prv_int(iter, MESSAGE_KEY_COIN, 1), prv_string(iter, MESSAGE_KEY_RESULT_TEXT));
     return;
   }
+  if (dict_find(iter, MESSAGE_KEY_WORLD_TIME)) {
+    home_handle_worldtime(request_id, prv_string(iter, MESSAGE_KEY_WORLD_TIME));
+    return;
+  }
   if (dict_find(iter, MESSAGE_KEY_RESULT_OK)) {
     home_handle_result(request_id,
                        (int)prv_int(iter, MESSAGE_KEY_RESULT_OK, 0),

@@ -18,6 +18,7 @@ var quietMod = require('./quiet');
 var transcripts = require('./transcripts');
 var sources = require('./sources');
 var coin = require('./coin');
+var worldtime = require('./worldtime');
 var hermes = require('./hermes'); // Bedroq: Hermes replies and the offline queue
 
 var AGENT_ACTION = 'send_to_agent';
@@ -350,6 +351,12 @@ function handleTranscript(text, requestId) {
   var addressed = intent.pickAgent(text, agents);
   if (addressed) {
     sendToAgent(addressed.agent, addressed.message, requestId);
+    return;
+  }
+  var wtAsk = worldtime.ask(text);
+  if (wtAsk) {
+    var wt = worldtime.compute(wtAsk, new Date(), prefs.get().clock === '24h');
+    send({ REQ_ID: requestId, RESULT_OK: 1, RESULT_TEXT: wt.targetCity, RESULT_DETAIL: wt.targetTime + ' (' + wt.diffLabel + ')', WORLD_TIME: worldtime.pack(wt) });
     return;
   }
   var pluginAction = actions.match(text, enabled);

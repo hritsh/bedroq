@@ -595,6 +595,13 @@ void home_handle_coin(int32_t request_id, int side, const char *text) {
   prv_coin_on(side);
 }
 
+void home_handle_worldtime(int32_t request_id, const char *payload) {
+  if (!s_window || request_id != s_request_id || !s_waiting) return;
+  s_quick = false;
+  prv_finish(true, "", "");
+  worldtime_window_push(payload);
+}
+
 void home_handle_result(int32_t request_id, int ok, const char *text, const char *detail,
                         const char *reply) {
   if (!s_window || request_id != s_request_id || !s_waiting) return;
