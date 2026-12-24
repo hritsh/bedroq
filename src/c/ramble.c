@@ -1,8 +1,8 @@
 // Bedroq: Ramble & Voice Notes screen. Streams raw 16 kHz PCM audio from the watch mic directly
 // to PebbleKit JS via SDK 4.44's mic_stream_to_phone_start() with no short dictation cutoff:
 //   - Ramble mode: uploads to watch.hritish.com/ramble (Parakeet 0.6B on the Air -> Obsidian Inbox).
-//   - Voice note mode: compresses to IMA-ADPCM and uploads to watch.hritish.com/voice-note
-//     (Air transcodes to 24 kbps Ogg Opus -> Discord #voice-notes).
+//   - Voice note mode: uploads lossless 16 kHz PCM WAV to watch.hritish.com/voice-note
+//     (Air applies clean constant gain + lossless FLAC -> Discord #voice-notes).
 #include "app.h"
 
 #define RAMBLE_MAX_SECS 300
@@ -106,7 +106,6 @@ static void prv_begin_save(void) {
   if (s_req_id <= 0) s_req_id = 1;
   s_pending_save = true;
   s_send_tries = 0;
-  vibes_short_pulse();
   prv_mark_dirty();
 
   prv_cancel_timer(&s_timeout_timer);
@@ -140,7 +139,6 @@ static void prv_mic_started(void *ctx) {
   s_state = RambleRecording;
   s_ticks = 0;
   s_elapsed = 0;
-  vibes_short_pulse();
   prv_cancel_timer(&s_tick_timer);
   s_tick_timer = app_timer_register(RAMBLE_TICK_MS, prv_tick, NULL);
   prv_mark_dirty();
@@ -337,7 +335,7 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
                        GRect(pad, hint_y, w, 18),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   } else if (s_state == RambleSaving) {
-    graphics_draw_text(ctx, s_voice_mode ? "Compressing & sending..." : "Transcribing on Air...",
+    graphics_draw_text(ctx, s_voice_mode ? "Uploading audio..." : "Transcribing on Air...",
                        hint_font,
                        GRect(pad, hint_y, w, 18),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);

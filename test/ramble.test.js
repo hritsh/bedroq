@@ -108,7 +108,7 @@ test('buildImaAdpcmWav compresses 16-bit PCM ~4x with valid 0x0011 header and fa
   assert.ok(adpcm.length < u8.byteLength / 3.5);
 });
 
-test('voice-note action (2) uploads IMA-ADPCM to /voice-note without saving a text note', function () {
+test('voice-note action (2) uploads lossless PCM WAV to /voice-note without saving a text note', function () {
   var saved = [];
   var results = [];
   var posted = null;
@@ -121,7 +121,7 @@ test('voice-note action (2) uploads IMA-ADPCM to /voice-note without saving a te
       var headers = {};
       var xhr = {
         status: 200,
-        responseText: JSON.stringify({ ok: true, file: 'voice-note-2026-12-24-151500.ogg', bytes: 4200 }),
+        responseText: JSON.stringify({ ok: true, file: 'voice-note-2026-12-24-151500.flac', bytes: 15200 }),
         open: function (m, u) { posted = { method: m, url: u, headers: headers }; },
         setRequestHeader: function (k, v) { headers[k] = v; },
         send: function (body) {
@@ -141,13 +141,13 @@ test('voice-note action (2) uploads IMA-ADPCM to /voice-note without saving a te
   assert.equal(posted.method, 'POST');
   assert.equal(posted.url, 'https://watch.hritish.com/voice-note');
   var decoded = Buffer.from(posted.body.audio_b64, 'base64');
-  assert.equal(decoded.readUInt16LE(20), 0x0011); // IMA-ADPCM compressed upload
-  assert.ok(decoded.length < 9000);
+  assert.equal(decoded.readUInt16LE(20), 1); // Lossless 16-bit PCM WAV
+  assert.equal(decoded.length, 32044);
   assert.deepEqual(saved, []);
   assert.equal(results.length, 1);
   assert.equal(results[0].id, 77);
   assert.equal(results[0].ok, 1);
   assert.equal(results[0].h, 'Voice note sent');
-  assert.match(results[0].b, /0:01 \(4 KB \.ogg\)/);
+  assert.match(results[0].b, /0:01 \(15 KB \.flac\)/);
   assert.match(results[0].b, /#voice-notes/);
 });

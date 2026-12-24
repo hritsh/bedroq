@@ -1,9 +1,9 @@
 // Bedroq: Ramble & Voice Notes long-form audio capture.
 // Buffers raw 16 kHz 16-bit mono PCM chunks streamed from the watch via SDK 4.44's
 // mic_stream_to_phone_start() (audiostreamstart / audiostream / audiostreamstop):
-//   - action 1 (Ramble): wraps as WAV and POSTs to watch.hritish.com/ramble (Parakeet -> Obsidian).
-//   - action 2 (Voice note): compresses 4:1 to IMA-ADPCM WAV (~8 KB/s) and POSTs to
-//     watch.hritish.com/voice-note (Air transcodes to 24 kbps Ogg Opus -> Discord #voice-notes).
+//   - action 1 (Ramble): wraps as lossless 16 kHz PCM WAV and POSTs to watch.hritish.com/ramble (Parakeet -> Obsidian).
+//   - action 2 (Voice note): wraps as lossless 16 kHz PCM WAV and POSTs to
+//     watch.hritish.com/voice-note (Air normalizes linearly + lossless FLAC -> Discord #voice-notes).
 
 var secrets = {};
 try { secrets = require('./secrets'); } catch (e) {}
@@ -256,9 +256,9 @@ function create(opts) {
     var secsNum = bytes / (sr * 2);
     var secs = secsNum.toFixed(1);
     var endpoint = isVoice ? '/voice-note' : '/ramble';
-    var wav = isVoice ? buildImaAdpcmWav(captured, bytes, sr) : buildWav(captured, bytes, sr);
-    log((isVoice ? 'voice-note' : 'ramble') + ' uploading ' + secs + 's (' + wav.length + ' bytes' +
-      (isVoice ? ' ADPCM' : ' PCM') + ') to ' + bridge.url + endpoint);
+    var wav = buildWav(captured, bytes, sr);
+    log((isVoice ? 'voice-note' : 'ramble') + ' uploading ' + secs + 's (' + wav.length + ' bytes PCM) to ' +
+      bridge.url + endpoint);
     var payload = JSON.stringify(isVoice
       ? { audio_b64: encodeBase64(wav), duration: Math.round(secsNum * 10) / 10 }
       : { audio_b64: encodeBase64(wav) });
@@ -274,8 +274,10 @@ function create(opts) {
       if (xhr.status === 200 && parsed && parsed.ok) {
         if (isVoice) {
           var kb = parsed.bytes ? Math.max(1, Math.round(parsed.bytes / 1024)) : 0;
-          var info = formatDuration(secsNum) + (kb ? ' (' + kb + ' KB .ogg)' : '') + '\nSent to #voice-notes.';
-          log('voice-note sent: ' + (parsed.file || 'audio.ogg') + ' (' + (parsed.bytes || 0) + ' B)');
+          var extMatch = String(parsed.file || '').match(/(\.[a-z0-9]+)$/i);
+          var ext = extMatch ? extMatch[1] : '.flac';
+          var info = formatDuration(secsNum) + (kb ? ' (' + kb + ' KB ' + ext + ')' : '') + '\nSent to #voice-notes.';
+          log('voice-note sent: ' + (parsed.file || ('audio' + ext)) + ' (' + (parsed.bytes || 0) + ' B)');
           sendResult(reqId, 1, 'Voice note sent', info);
           return;
         }
