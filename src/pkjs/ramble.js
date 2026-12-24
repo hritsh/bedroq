@@ -1,8 +1,9 @@
-// Bedroq: Ramble long-form voice capture.
+// Bedroq: Ramble & Voice Notes long-form audio capture.
 // Buffers raw 16 kHz 16-bit mono PCM chunks streamed from the watch via SDK 4.44's
-// mic_stream_to_phone_start() (audiostreamstart / audiostream / audiostreamstop),
-// wraps them in a WAV container, and POSTs base64 JSON to watch.hritish.com/ramble
-// where the Air transcribes via Parakeet 0.6B and saves to Obsidian Inbox.
+// mic_stream_to_phone_start() (audiostreamstart / audiostream / audiostreamstop):
+//   - action 1 (Ramble): wraps as WAV and POSTs to watch.hritish.com/ramble (Parakeet -> Obsidian).
+//   - action 2 (Voice note): compresses 4:1 to IMA-ADPCM WAV (~8 KB/s) and POSTs to
+//     watch.hritish.com/voice-note (Air transcodes to 24 kbps Ogg Opus -> Discord #voice-notes).
 
 var secrets = {};
 try { secrets = require('./secrets'); } catch (e) {}
@@ -13,6 +14,16 @@ var STOP_GRACE_MS = 1500;
 var UPLOAD_TIMEOUT_MS = 90000;
 
 var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+var IMA_INDEX_TABLE = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
+var IMA_STEP_TABLE = [
+  7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+  50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230,
+  253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
+  1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327,
+  3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487,
+  12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+];
 
 function toUint8(data) {
   if (!data) return null;
@@ -48,6 +59,102 @@ function buildWav(chunks, totalBytes, sampleRate) {
     off += chunks[i].byteLength;
   }
   return out;
+}
+
+// Standard Microsoft IMA-ADPCM WAV (format tag 0x0011, 4-bit mono, 256-byte blocks = 505 samples).
+// Cuts 16-bit PCM upload size by ~4x (~8 KB/s vs 32 KB/s) with clean wideband voice quality.
+function buildImaAdpcmWav(chunks, totalBytes, sampleRate) {
+  var sr = sampleRate || 16000;
+  var pcm = new Uint8Array(totalBytes);
+  var pOff = 0;
+  for (var c = 0; c < chunks.length; c++) {
+    pcm.set(chunks[c], pOff);
+    pOff += chunks[c].byteLength;
+  }
+  var totalSamples = totalBytes >> 1;
+  var blockAlign = 256;
+  var samplesPerBlock = (blockAlign - 4) * 2 + 1; // 505
+  var numBlocks = Math.max(1, Math.ceil(totalSamples / samplesPerBlock));
+  var dataBytes = numBlocks * blockAlign;
+  var out = new Uint8Array(60 + dataBytes);
+  var dv = new DataView(out.buffer);
+  var pcmDv = new DataView(pcm.buffer);
+
+  // "RIFF" + size + "WAVE"
+  out[0] = 82; out[1] = 73; out[2] = 70; out[3] = 70;
+  dv.setUint32(4, 52 + dataBytes, true);
+  out[8] = 87; out[9] = 65; out[10] = 86; out[11] = 69;
+  // "fmt " (20 bytes payload: IMA-ADPCM)
+  out[12] = 102; out[13] = 109; out[14] = 116; out[15] = 32;
+  dv.setUint32(16, 20, true);
+  dv.setUint16(20, 0x0011, true);   // WAVE_FORMAT_IMA_ADPCM
+  dv.setUint16(22, 1, true);        // mono
+  dv.setUint32(24, sr, true);       // sample rate
+  dv.setUint32(28, Math.floor(sr * blockAlign / samplesPerBlock), true); // avg bytes/sec
+  dv.setUint16(32, blockAlign, true);
+  dv.setUint16(34, 4, true);        // bits per sample
+  dv.setUint16(36, 2, true);        // cbSize
+  dv.setUint16(38, samplesPerBlock, true);
+  // "fact" chunk
+  out[40] = 102; out[41] = 97; out[42] = 99; out[43] = 116;
+  dv.setUint32(44, 4, true);
+  dv.setUint32(48, totalSamples, true);
+  // "data" chunk
+  out[52] = 100; out[53] = 97; out[54] = 116; out[55] = 97;
+  dv.setUint32(56, dataBytes, true);
+
+  var stepIndex = 0;
+  var sIdx = 0;
+  var outOff = 60;
+
+  for (var b = 0; b < numBlocks; b++) {
+    var predictor = sIdx < totalSamples ? pcmDv.getInt16(sIdx * 2, true) : 0;
+    sIdx++;
+    dv.setInt16(outOff, predictor, true);
+    out[outOff + 2] = stepIndex;
+    out[outOff + 3] = 0;
+    outOff += 4;
+
+    for (var i = 0; i < 252; i++) {
+      var low = 0;
+      var high = 0;
+      for (var half = 0; half < 2; half++) {
+        var sample = sIdx < totalSamples ? pcmDv.getInt16(sIdx * 2, true) : 0;
+        sIdx++;
+        var step = IMA_STEP_TABLE[stepIndex];
+        var diff = sample - predictor;
+        var code = 0;
+        if (diff < 0) {
+          code = 8;
+          diff = -diff;
+        }
+        var vpdiff = step >> 3;
+        if (diff >= step) { code |= 4; diff -= step; vpdiff += step; }
+        step >>= 1;
+        if (diff >= step) { code |= 2; diff -= step; vpdiff += step; }
+        step >>= 1;
+        if (diff >= step) { code |= 1; vpdiff += step; }
+        if (code & 8) predictor -= vpdiff;
+        else predictor += vpdiff;
+        if (predictor > 32767) predictor = 32767;
+        else if (predictor < -32768) predictor = -32768;
+        stepIndex += IMA_INDEX_TABLE[code];
+        if (stepIndex < 0) stepIndex = 0;
+        else if (stepIndex > 88) stepIndex = 88;
+        if (half === 0) low = code;
+        else high = code;
+      }
+      out[outOff++] = (low & 0x0f) | ((high & 0x0f) << 4);
+    }
+  }
+  return out;
+}
+
+function formatDuration(secs) {
+  var s = Math.max(0, Math.round(secs || 0));
+  var m = Math.floor(s / 60);
+  var r = s % 60;
+  return m + ':' + (r < 10 ? '0' : '') + r;
 }
 
 function encodeBase64(bytes) {
@@ -128,8 +235,9 @@ function create(opts) {
     totalBytes += copy.byteLength;
   }
 
-  function flushUpload(reqId) {
+  function flushUpload(reqId, mode) {
     clearPending();
+    var isVoice = mode === 'voice';
     var captured = chunks;
     var bytes = totalBytes;
     var sr = sampleRate;
@@ -145,13 +253,18 @@ function create(opts) {
       return;
     }
 
-    var secs = (bytes / (sr * 2)).toFixed(1);
-    log('ramble uploading ' + secs + 's (' + bytes + ' bytes PCM) to ' + bridge.url + '/ramble');
-    var wav = buildWav(captured, bytes, sr);
-    var payload = JSON.stringify({ audio_b64: encodeBase64(wav) });
+    var secsNum = bytes / (sr * 2);
+    var secs = secsNum.toFixed(1);
+    var endpoint = isVoice ? '/voice-note' : '/ramble';
+    var wav = isVoice ? buildImaAdpcmWav(captured, bytes, sr) : buildWav(captured, bytes, sr);
+    log((isVoice ? 'voice-note' : 'ramble') + ' uploading ' + secs + 's (' + wav.length + ' bytes' +
+      (isVoice ? ' ADPCM' : ' PCM') + ') to ' + bridge.url + endpoint);
+    var payload = JSON.stringify(isVoice
+      ? { audio_b64: encodeBase64(wav), duration: Math.round(secsNum * 10) / 10 }
+      : { audio_b64: encodeBase64(wav) });
 
     var xhr = makeXhr();
-    xhr.open('POST', bridge.url + '/ramble');
+    xhr.open('POST', bridge.url + endpoint);
     xhr.setRequestHeader('Authorization', 'Bearer ' + bridge.token);
     xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.timeout = UPLOAD_TIMEOUT_MS;
@@ -159,6 +272,13 @@ function create(opts) {
       var parsed = null;
       try { parsed = JSON.parse(xhr.responseText); } catch (err) {}
       if (xhr.status === 200 && parsed && parsed.ok) {
+        if (isVoice) {
+          var kb = parsed.bytes ? Math.max(1, Math.round(parsed.bytes / 1024)) : 0;
+          var info = formatDuration(secsNum) + (kb ? ' (' + kb + ' KB .ogg)' : '') + '\nSent to #voice-notes.';
+          log('voice-note sent: ' + (parsed.file || 'audio.ogg') + ' (' + (parsed.bytes || 0) + ' B)');
+          sendResult(reqId, 1, 'Voice note sent', info);
+          return;
+        }
         var clean = asciiWatchText(parsed.text || '');
         log('ramble saved: ' + (parsed.file || 'note'));
         if (clean) onNoteSaved(clean);
@@ -166,16 +286,18 @@ function create(opts) {
         return;
       }
       var errMsg = (parsed && parsed.error) || ('HTTP ' + xhr.status);
-      log('ramble failed: ' + errMsg);
-      sendResult(reqId, 0, 'Ramble failed', asciiWatchText(errMsg));
+      log((isVoice ? 'voice-note' : 'ramble') + ' failed: ' + errMsg);
+      sendResult(reqId, 0, isVoice ? 'Voice note failed' : 'Ramble failed', asciiWatchText(errMsg));
     };
     xhr.onerror = function () {
-      log('ramble network error');
+      log((isVoice ? 'voice-note' : 'ramble') + ' network error');
       sendResult(reqId, 0, 'Air unreachable', 'Couldn\'t reach watch.hritish.com. Check phone internet.');
     };
     xhr.ontimeout = function () {
-      log('ramble upload timeout');
-      sendResult(reqId, 0, 'Timed out', 'Air took too long to transcribe. Check Obsidian.');
+      log((isVoice ? 'voice-note' : 'ramble') + ' upload timeout');
+      sendResult(reqId, 0, 'Timed out', isVoice
+        ? 'Air took too long to upload. Check #voice-notes.'
+        : 'Air took too long to transcribe. Check Obsidian.');
     };
     xhr.send(payload);
   }
@@ -185,26 +307,30 @@ function create(opts) {
     log('ramble stream stopped (' + totalBytes + ' bytes)');
     if (pendingSave) {
       var reqId = pendingSave.reqId;
-      flushUpload(reqId);
+      var mode = pendingSave.mode;
+      flushUpload(reqId, mode);
     }
   }
 
   function handleAction(action, reqId) {
-    if ((action | 0) === 0) {
+    var act = action | 0;
+    if (act === 0) {
       clearPending();
       clearBuffer();
       log('ramble cancelled');
       return;
     }
-    if ((action | 0) === 1) {
+    if (act === 1 || act === 2) {
+      var mode = act === 2 ? 'voice' : 'ramble';
       if (!active) {
-        flushUpload(reqId);
+        flushUpload(reqId, mode);
       } else {
         clearPending();
         pendingSave = {
           reqId: reqId,
+          mode: mode,
           timer: setTimeout(function () {
-            if (pendingSave) flushUpload(pendingSave.reqId);
+            if (pendingSave) flushUpload(pendingSave.reqId, pendingSave.mode);
           }, STOP_GRACE_MS)
         };
       }
@@ -223,6 +349,7 @@ function create(opts) {
 module.exports = {
   create: create,
   buildWav: buildWav,
+  buildImaAdpcmWav: buildImaAdpcmWav,
   encodeBase64: encodeBase64,
   asciiWatchText: asciiWatchText
 };

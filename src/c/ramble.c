@@ -1,6 +1,8 @@
-// Bedroq: Ramble screen. Streams raw 16 kHz PCM audio from the watch mic directly to
-// PebbleKit JS via SDK 4.44's mic_stream_to_phone_start() with no short dictation cutoff,
-// then uploads to watch.hritish.com/ramble (Parakeet 0.6B on the Air -> Obsidian Inbox).
+// Bedroq: Ramble & Voice Notes screen. Streams raw 16 kHz PCM audio from the watch mic directly
+// to PebbleKit JS via SDK 4.44's mic_stream_to_phone_start() with no short dictation cutoff:
+//   - Ramble mode: uploads to watch.hritish.com/ramble (Parakeet 0.6B on the Air -> Obsidian Inbox).
+//   - Voice note mode: compresses to IMA-ADPCM and uploads to watch.hritish.com/voice-note
+//     (Air transcodes to 24 kbps Ogg Opus -> Discord #voice-notes).
 #include "app.h"
 
 #define RAMBLE_MAX_SECS 300
@@ -22,6 +24,7 @@ typedef enum {
 static Window *s_window;
 static Layer *s_canvas;
 static RambleState s_state;
+static bool s_voice_mode;  // false = Ramble (Obsidian), true = Voice note (Discord #voice-notes)
 static int32_t s_req_id;
 static int s_ticks;       // 500ms ticks while recording
 static int s_elapsed;     // whole seconds recorded
@@ -59,7 +62,7 @@ static void prv_set_error(const char *head, const char *body) {
   s_pending_save = false;
   prv_unquiet();
   s_state = RambleError;
-  snprintf(s_err_head, sizeof(s_err_head), "%s", head ? head : "Ramble failed");
+  snprintf(s_err_head, sizeof(s_err_head), "%s", head ? head : (s_voice_mode ? "Voice note failed" : "Ramble failed"));
   snprintf(s_err_body, sizeof(s_err_body), "%s", body ? body : "");
   prv_mark_dirty();
 }
@@ -68,13 +71,15 @@ static void prv_save_timeout(void *ctx) {
   s_timeout_timer = NULL;
   if (s_state != RambleSaving) return;
   vibes_short_pulse();
-  prv_set_error("Timed out", "Air took too long to transcribe. Check Obsidian or try again.");
+  prv_set_error("Timed out", s_voice_mode
+    ? "Air took too long to upload. Check #voice-notes or try again."
+    : "Air took too long to transcribe. Check Obsidian or try again.");
 }
 
 static void prv_try_send_save(void *ctx) {
   s_retry_timer = NULL;
   if (!s_pending_save || s_state != RambleSaving) return;
-  if (comm_ramble_action(1, s_req_id)) {
+  if (comm_ramble_action(s_voice_mode ? 2 : 1, s_req_id)) {
     s_pending_save = false;
     return;
   }
@@ -249,16 +254,17 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
 
   // Header badge with pulsing dot
   int hdr_y = b.origin.y + (wide ? 16 : 10);
+  const char *mode_label = s_voice_mode ? "VOICE NOTE" : "RAMBLE";
   if (s_state == RambleRecording) {
     bool pulse = (s_ticks % 2) == 0;
     int dot_r = wide ? 5 : 4;
-    int dot_x = b.size.w / 2 - 44;
+    int dot_x = b.size.w / 2 - (s_voice_mode ? 60 : 44);
     int dot_y = hdr_y + 11;
     graphics_context_set_fill_color(ctx, pulse ? PBL_IF_COLOR_ELSE(GColorRed, GColorWhite)
                                                : PBL_IF_COLOR_ELSE(GColorDarkCandyAppleRed, GColorDarkGray));
     graphics_fill_circle(ctx, GPoint(dot_x, dot_y), dot_r);
     graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorRed, GColorWhite));
-    graphics_draw_text(ctx, "RAMBLE", title_font, GRect(pad + 12, hdr_y, w - 12, 22),
+    graphics_draw_text(ctx, mode_label, title_font, GRect(pad + 12, hdr_y, w - 12, 22),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   } else if (s_state == RambleInterrupted) {
     graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorWhite));
@@ -266,11 +272,11 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   } else if (s_state == RambleSaving) {
     graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorCyan, GColorWhite));
-    graphics_draw_text(ctx, "SAVING NOTE", title_font, GRect(pad, hdr_y, w, 22),
+    graphics_draw_text(ctx, s_voice_mode ? "SENDING AUDIO" : "SAVING NOTE", title_font, GRect(pad, hdr_y, w, 22),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   } else {
     graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
-    graphics_draw_text(ctx, "RAMBLE", title_font, GRect(pad, hdr_y, w, 22),
+    graphics_draw_text(ctx, mode_label, title_font, GRect(pad, hdr_y, w, 22),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   }
 
@@ -282,13 +288,15 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
                        GRect(pad, cy - 14, w, 28),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   } else if (s_state == RambleSaving) {
-    static const char *const DOTS[4] = { "Parakeet", "Parakeet.", "Parakeet..", "Parakeet..." };
-    char dur[32];
+    static const char *const R_DOTS[4] = { "Parakeet", "Parakeet.", "Parakeet..", "Parakeet..." };
+    static const char *const V_DOTS[4] = { "Uploading", "Uploading.", "Uploading..", "Uploading..." };
+    char dur[36];
     char tbuf[16];
     prv_format_timer(s_elapsed, tbuf, sizeof(tbuf));
-    snprintf(dur, sizeof(dur), "%s -> Obsidian", tbuf);
+    snprintf(dur, sizeof(dur), "%s -> %s", tbuf, s_voice_mode ? "#voice-notes" : "Obsidian");
     graphics_context_set_text_color(ctx, GColorWhite);
-    graphics_draw_text(ctx, DOTS[s_save_step % 4], fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+    graphics_draw_text(ctx, (s_voice_mode ? V_DOTS : R_DOTS)[s_save_step % 4],
+                       fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
                        GRect(pad, cy - 22, w, 30),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
     graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
@@ -324,11 +332,13 @@ static void prv_canvas_update(Layer *layer, GContext *ctx) {
   int hint_y = b.origin.y + b.size.h - (wide ? 26 : 22);
   graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
   if (s_state == RambleRecording || s_state == RambleInterrupted) {
-    graphics_draw_text(ctx, "Select saves  |  Back cancels", hint_font,
+    graphics_draw_text(ctx, s_voice_mode ? "Select sends  |  Back cancels" : "Select saves  |  Back cancels",
+                       hint_font,
                        GRect(pad, hint_y, w, 18),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   } else if (s_state == RambleSaving) {
-    graphics_draw_text(ctx, "Transcribing on Air...", hint_font,
+    graphics_draw_text(ctx, s_voice_mode ? "Compressing & sending..." : "Transcribing on Air...",
+                       hint_font,
                        GRect(pad, hint_y, w, 18),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   }
@@ -394,14 +404,23 @@ static void prv_unload(Window *window) {
   s_window = NULL;
 }
 
-void ramble_window_push(void) {
+static void prv_push_mode(bool voice_mode) {
   if (s_window) return;
+  s_voice_mode = voice_mode;
   s_window = window_create();
   window_set_window_handlers(s_window, (WindowHandlers){
     .load = prv_load,
     .unload = prv_unload,
   });
   window_stack_push(s_window, true);
+}
+
+void ramble_window_push(void) {
+  prv_push_mode(false);
+}
+
+void voice_note_window_push(void) {
+  prv_push_mode(true);
 }
 
 void ramble_handle_result(int32_t request_id, int ok, const char *headline, const char *body) {
@@ -414,9 +433,10 @@ void ramble_handle_result(int32_t request_id, int ok, const char *headline, cons
   if (ok) {
     vibes_double_pulse();
     window_stack_pop(false);
-    reply_window_push(headline && headline[0] ? headline : "Saved to Obsidian", body ? body : "");
+    reply_window_push(headline && headline[0] ? headline : (s_voice_mode ? "Voice note sent" : "Saved to Obsidian"),
+                      body ? body : "");
   } else {
     vibes_short_pulse();
-    prv_set_error(headline && headline[0] ? headline : "Ramble failed", body);
+    prv_set_error(headline && headline[0] ? headline : (s_voice_mode ? "Voice note failed" : "Ramble failed"), body);
   }
 }

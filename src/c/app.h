@@ -81,9 +81,11 @@ void chat_handle_history(int32_t request_id, const char *text);
 bool comm_open_thread(int index, int32_t request_id);
 bool comm_request_threads(void);
 bool comm_request_limits(bool refresh);
-// Ramble long-form voice notes (ramble.c): action 0 cancel/discard, 1 save/transcribe.
+// Ramble long-form voice notes & raw Discord voice notes (ramble.c):
+// action 0 cancel/discard, 1 save Ramble (Parakeet -> Obsidian), 2 save Voice note (ADPCM -> #voice-notes).
 bool comm_ramble_action(int action, int32_t request_id);
 void ramble_window_push(void);
+void voice_note_window_push(void);
 void ramble_handle_result(int32_t request_id, int ok, const char *headline, const char *body);
 // Chats (threads.c).
 void threads_list_push(void);

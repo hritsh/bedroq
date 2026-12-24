@@ -82,3 +82,72 @@ test('ramble cancel discards buffered audio without uploading', function () {
   assert.equal(uploaded, false);
   assert.equal(r._state().totalBytes, 0);
 });
+
+test('buildImaAdpcmWav compresses 16-bit PCM ~4x with valid 0x0011 header and fact chunk', function () {
+  var samples = new Int16Array(16000); // 1 second = 32000 PCM bytes
+  for (var i = 0; i < samples.length; i++) {
+    samples[i] = Math.round(12000 * Math.sin((2 * Math.PI * 440 * i) / 16000));
+  }
+  var u8 = new Uint8Array(samples.buffer);
+  var adpcm = rambleMod.buildImaAdpcmWav([u8.subarray(0, 12345), u8.subarray(12345)], u8.byteLength, 16000);
+  var dv = new DataView(adpcm.buffer);
+
+  assert.equal(String.fromCharCode(adpcm[0], adpcm[1], adpcm[2], adpcm[3]), 'RIFF');
+  assert.equal(String.fromCharCode(adpcm[8], adpcm[9], adpcm[10], adpcm[11]), 'WAVE');
+  assert.equal(dv.getUint16(20, true), 0x0011); // IMA-ADPCM
+  assert.equal(dv.getUint16(22, true), 1);      // mono
+  assert.equal(dv.getUint32(24, true), 16000);  // sample rate
+  assert.equal(dv.getUint16(32, true), 256);    // block align
+  assert.equal(dv.getUint16(34, true), 4);      // 4-bit
+  assert.equal(dv.getUint16(38, true), 505);    // samples per block
+  assert.equal(String.fromCharCode(adpcm[40], adpcm[41], adpcm[42], adpcm[43]), 'fact');
+  assert.equal(dv.getUint32(48, true), 16000);  // total samples
+  assert.equal(String.fromCharCode(adpcm[52], adpcm[53], adpcm[54], adpcm[55]), 'data');
+  // 16000 / 505 = 32 blocks * 256 = 8192 data bytes -> 8252 total vs 32044 PCM WAV (~3.9x smaller)
+  assert.equal(adpcm.length, 60 + 32 * 256);
+  assert.ok(adpcm.length < u8.byteLength / 3.5);
+});
+
+test('voice-note action (2) uploads IMA-ADPCM to /voice-note without saving a text note', function () {
+  var saved = [];
+  var results = [];
+  var posted = null;
+
+  var r = rambleMod.create({
+    getBridge: function () { return { url: 'https://watch.hritish.com', token: 'tok123' }; },
+    onNoteSaved: function (t) { saved.push(t); },
+    sendResult: function (id, ok, h, b) { results.push({ id: id, ok: ok, h: h, b: b }); },
+    makeXhr: function () {
+      var headers = {};
+      var xhr = {
+        status: 200,
+        responseText: JSON.stringify({ ok: true, file: 'voice-note-2026-12-24-151500.ogg', bytes: 4200 }),
+        open: function (m, u) { posted = { method: m, url: u, headers: headers }; },
+        setRequestHeader: function (k, v) { headers[k] = v; },
+        send: function (body) {
+          posted.body = JSON.parse(body);
+          xhr.onload();
+        }
+      };
+      return xhr;
+    }
+  });
+
+  r.onStart({ sampleRate: 16000, format: 'pcm16le' });
+  r.onData({ data: new Int16Array(16000).buffer }); // 1.0s = 32000 bytes PCM
+  r.onStop();
+  r.handleAction(2, 77);
+
+  assert.equal(posted.method, 'POST');
+  assert.equal(posted.url, 'https://watch.hritish.com/voice-note');
+  var decoded = Buffer.from(posted.body.audio_b64, 'base64');
+  assert.equal(decoded.readUInt16LE(20), 0x0011); // IMA-ADPCM compressed upload
+  assert.ok(decoded.length < 9000);
+  assert.deepEqual(saved, []);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].id, 77);
+  assert.equal(results[0].ok, 1);
+  assert.equal(results[0].h, 'Voice note sent');
+  assert.match(results[0].b, /0:01 \(4 KB \.ogg\)/);
+  assert.match(results[0].b, /#voice-notes/);
+});

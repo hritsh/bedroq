@@ -4,10 +4,12 @@
 static Window *s_window;
 static StatusBarLayer *s_status;
 static MenuLayer *s_menu;
-#define ROWS 9
-static GBitmap *s_icons[6];
+#define ROWS 10
+static GBitmap *s_icons[7];
 
-static const char *const TITLES[ROWS] = { "Chats", "Ramble", "Limits", "Alarms", "Timers", "Reminders", "Notes", "Reasoning", "Confirm voice" };
+static const char *const TITLES[ROWS] = {
+  "Chats", "Ramble", "Voice note", "Limits", "Alarms", "Timers", "Reminders", "Notes", "Reasoning", "Confirm voice"
+};
 static const ClockKind KINDS[3] = { ClockKindAlarm, ClockKindTimer, ClockKindReminder };
 
 static uint16_t prv_rows(MenuLayer *menu, uint16_t section, void *ctx) {
@@ -26,29 +28,33 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, voi
     return;
   }
   if (index->row == 2) {
-    menu_cell_basic_draw(ctx, cell, TITLES[2], "Claude & Codex", s_icons[1]);
+    menu_cell_basic_draw(ctx, cell, TITLES[2], "Audio -> Discord", s_icons[6]);
     return;
   }
-  if (index->row == 7) {
-    menu_cell_basic_draw(ctx, cell, TITLES[7], settings_reasoning_name(), NULL);
+  if (index->row == 3) {
+    menu_cell_basic_draw(ctx, cell, TITLES[3], "Claude & Codex", s_icons[1]);
     return;
   }
   if (index->row == 8) {
-    menu_cell_basic_draw(ctx, cell, TITLES[8], settings_confirm() ? "On (ask first)" : "Off", NULL);
+    menu_cell_basic_draw(ctx, cell, TITLES[8], settings_reasoning_name(), NULL);
     return;
   }
-  if (index->row == 6) {
+  if (index->row == 9) {
+    menu_cell_basic_draw(ctx, cell, TITLES[9], settings_confirm() ? "On (ask first)" : "Off", NULL);
+    return;
+  }
+  if (index->row == 7) {
     count = notes_count();
     if (count) snprintf(subtitle, sizeof(subtitle), "%d saved", count);
-    menu_cell_basic_draw(ctx, cell, TITLES[6], count ? subtitle : NULL, s_icons[5]);
+    menu_cell_basic_draw(ctx, cell, TITLES[7], count ? subtitle : NULL, s_icons[5]);
     return;
   }
-  ClockKind kind = KINDS[index->row - 3];
+  ClockKind kind = KINDS[index->row - 4];
   for (int i = 0; i < clock_count(); i++) {
     if (clock_get(i)->kind == kind) count++;
   }
   if (count) snprintf(subtitle, sizeof(subtitle), "%d set", count);
-  menu_cell_basic_draw(ctx, cell, TITLES[index->row], count ? subtitle : NULL, s_icons[index->row - 1]);
+  menu_cell_basic_draw(ctx, cell, TITLES[index->row], count ? subtitle : NULL, s_icons[index->row - 2]);
 }
 
 static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
@@ -61,24 +67,28 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
     return;
   }
   if (index->row == 2) {
+    voice_note_window_push();
+    return;
+  }
+  if (index->row == 3) {
     limits_window_push();
     return;
   }
-  if (index->row == 7) {
+  if (index->row == 8) {
     settings_cycle_reasoning();
     menu_layer_reload_data(menu);
     return;
   }
-  if (index->row == 8) {
+  if (index->row == 9) {
     settings_toggle_confirm();
     menu_layer_reload_data(menu);
     return;
   }
-  if (index->row == 6) {
+  if (index->row == 7) {
     notes_list_push();
     return;
   }
-  clock_list_push(KINDS[index->row - 3]);
+  clock_list_push(KINDS[index->row - 4]);
 }
 
 static void prv_up(ClickRecognizerRef rec, void *ctx) {
@@ -123,6 +133,7 @@ static void prv_load(Window *window) {
   s_icons[3] = gbitmap_create_with_resource(RESOURCE_ID_MENU_TIMERS);
   s_icons[4] = gbitmap_create_with_resource(RESOURCE_ID_MENU_REMINDERS);
   s_icons[5] = gbitmap_create_with_resource(RESOURCE_ID_MENU_NOTES);
+  s_icons[6] = gbitmap_create_with_resource(RESOURCE_ID_MENU_VOICE);
 
   s_status = status_bar_layer_create();
   status_bar_layer_set_colors(s_status, LIST_BG, LIST_FG);
@@ -149,7 +160,7 @@ static void prv_appear(Window *window) {
 static void prv_unload(Window *window) {
   menu_layer_destroy(s_menu);
   status_bar_layer_destroy(s_status);
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 7; i++) {
     gbitmap_destroy(s_icons[i]);
     s_icons[i] = NULL;
   }

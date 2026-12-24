@@ -3,7 +3,7 @@
   "description": "A plugin-powered voice assistant for Pebble: talk to set timers and alarms, ask the weather, send texts, or hand off to Claude, Muse, Grok or ChatGPT.",
   "author": "hritsh",
   "license": "MIT",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "homepage": "https://github.com/hritsh/bedroq#readme",
   "repository": {
     "type": "git",
@@ -298,6 +298,11 @@
         },
         {
           "type": "bitmap",
+          "name": "MENU_VOICE",
+          "file": "images/menu_voice.png"
+        },
+        {
+          "type": "bitmap",
           "name": "COIN_HEADS",
           "file": "images/coin_heads.png"
         },
@@ -333,7 +338,7 @@
       },
       {
         "name": "WatchMicrophone",
-        "reason": "To record long Ramble voice notes directly to Obsidian"
+        "reason": "To record Ramble notes and Discord voice notes"
       },
       {
         "name": "SendMessagesBeeper",

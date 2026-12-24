@@ -238,6 +238,36 @@ CHATS_ICON = [
 ]
 
 
+# Voice note, as white line art: a microphone capsule on a stand.
+VOICE_ICON = [
+    ".........................",
+    ".........................",
+    "..........WWWWW..........",
+    ".........W.....W.........",
+    "........W.......W........",
+    "........W.......W........",
+    "........W.......W........",
+    "........W.......W........",
+    "........W.......W........",
+    "........W.......W........",
+    "........W.......W........",
+    ".....W..W.......W..W.....",
+    ".....W...W.....W...W.....",
+    ".....W....WWWWW....W.....",
+    "......W...........W......",
+    ".......W.........W.......",
+    "........WW.....WW........",
+    "..........WWWWW..........",
+    "............W............",
+    "............W............",
+    "............W............",
+    "........WWWWWWWWW........",
+    ".........................",
+    ".........................",
+    ".........................",
+]
+
+
 def backed(rows, scale, size, bw=False):
     """rows drawn at scale on a rounded red square (white on black-and-white watches)."""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -302,6 +332,9 @@ def main():
     chats = render(CHATS_ICON, 1, (25, 25))
     chats.save(f"{out}/menu_chats.png")
     chats.save(f"{out}/menu_chats~bw.png")
+    voice = render(VOICE_ICON, 1, (25, 25))
+    voice.save(f"{out}/menu_voice.png")
+    voice.save(f"{out}/menu_voice~bw.png")
     # Preview on the watch's red, at the big size.
     os.makedirs("docs", exist_ok=True)
     sheet = Image.new("RGBA", (len(FRAMES) * 121 + 70, 142), (255, 0, 0, 255))
