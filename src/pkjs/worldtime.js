@@ -477,4 +477,13 @@ function pack(info) {
   ].join('\t');
 }
 
-module.exports = { ask: ask, compute: compute, pack: pack, formatGmt: formatGmt, formatDiff: formatDiff, PLACES: PLACES };
+// The IANA zone for a place or zone name ("london", "eastern"), or null.
+function zoneOf(name) {
+  var hit = PLACES[cleanPlace(normalize(name))];
+  return hit ? hit[1] : null;
+}
+
+// How far ahead of UTC a zone is at a moment, in milliseconds.
+function offsetOf(tz, date) { return partsInZone(date, tz).offsetMin * 60000; }
+
+module.exports = { zoneOf: zoneOf, offsetOf: offsetOf, ask: ask, compute: compute, pack: pack, formatGmt: formatGmt, formatDiff: formatDiff, PLACES: PLACES };

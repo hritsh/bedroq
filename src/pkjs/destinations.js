@@ -7,7 +7,7 @@
 // The store plugins share one contract: "title", "due_iso" with the offset, "timezone",
 // and "instanceId" for one of the lists their reminders/list source serves.
 
-var intent = require('./intent');
+var times = require('./when');
 var sources = require('./sources');
 var brand = require('./brand');
 
@@ -62,22 +62,8 @@ function due(when, now) {
     var n = /^\d+$/.test(m[1]) ? +m[1] : { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 }[m[1]];
     return new Date(now.getTime() + n * (/week/.test(m[2]) ? 7 : 1) * 86400000);
   }
-  if (/^in\s/.test(when)) {
-    var secs = intent.parseDuration(when);
-    if (secs) return new Date(now.getTime() + secs * 1000);
-  }
-  var tries = [when];
-  var parts = { 'this morning': 'at 9am', 'this afternoon': 'at 3pm', 'this evening': 'at 7pm', tonight: 'at 8pm',
-    'later today': 'at 6pm', tomorrow: 'tomorrow at 9am', 'tomorrow morning': 'tomorrow at 9am',
-    'tomorrow afternoon': 'tomorrow at 3pm', 'tomorrow evening': 'tomorrow at 7pm', 'tomorrow night': 'tomorrow at 8pm' };
-  if (parts[when]) tries.unshift(parts[when]);
-  // A day with no time ("Friday", "on the 3rd") means 9 in the morning.
-  if (/\b(?:tomorrow|next|monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|the \d+)/.test(when)) tries.push(when + ' at 9am');
-  for (var i = 0; i < tries.length; i++) {
-    var r = intent.parse('set an alarm ' + tries[i], now);
-    if (r.kind === 'alarm' && r.time * 1000 > now.getTime()) return new Date(r.time * 1000);
-  }
-  return null;
+  var found = times.find(when, now);
+  return found && !found.past && !found.several && !found.rest ? found.at : null;
 }
 
 function pad(n) { return (n < 10 ? '0' : '') + n; }
