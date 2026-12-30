@@ -2,7 +2,7 @@
 
 Newest first, 150 lines at most; older entries move to `docs/archive/`.
 
-## 2026-12-30 · Cards, tasks and a new look (0.9.0, not on the watch yet)
+## 2026-12-30 · Cards, tasks and a new look (0.9.0)
 Say it and see exactly what was saved, for when, and where it went.
 - **Reminders and notes:** go straight into bedroq on the Mac. Notes also go to Notes. Days and times are read on the phone, so the card is instant.
 - **Undo:** press Down on the card.
@@ -12,7 +12,7 @@ Say it and see exactly what was saved, for when, and where it went.
 - **Look:** new mascot who blinks, cheers and sulks; animated cards; live steps while the agent works; a coin that flips.
 - **Fixed:** follow-ups landing in the wrong conversation, double sends after a timeout, today and tomorrow being off because of the Air's clock.
 - **Removed:** the older small watches. The app had already outgrown their memory and didn't work there.
-- **Checked:** 242 tests, and the main flows in the Time 2 and Round 2 emulators against a sandboxed copy of the real list. Not on a real watch yet.
+- **Checked:** 242 tests, and the main flows in the Time 2 and Round 2 emulators against a sandboxed copy of the real list. Installed on the watch 2026-12-31, where it starts without errors; speech and the flows are not yet tried there.
 
 ## 2026-12-30 · Smaller voice notes (`c99c73f`, server side only)
 Voice notes are posted as 64k Opus instead of FLAC, so long ones fit Discord's free limit. No new watch build needed.
