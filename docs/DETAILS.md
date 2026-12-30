@@ -17,7 +17,7 @@ A fork of [Bucky](https://github.com/blacklava2002/Bucky) for Pebble, wired to a
 7. **Permanent Cloudflare Tunnel with Discord mirroring (`0.6.0`).** Even after trimming wait timers, Discord webhook POST + auto-thread + read polling added ~2.3 s of transport overhead per turn (2.63 s for a `ping` fast path vs 0.27 s direct). Put a permanent named Cloudflare Tunnel (`watch.hritish.com`) in front of a small Python bridge on the Air (`watch-bridge.py`) talking directly to Hermes's loopback `api_server` (`127.0.0.1:8642`). Fast paths, Limits, and Reasoning now run in ~0.3 s, every LLM turn lands as a native session in the Hermes app (`state.db`), and `watch-bridge` mirrors Q&A into a `#watch` thread in parallel (handing context to `watch-capture` so any thread can still be continued in Discord). If the tunnel is unreachable, Bedroq falls back to Discord automatically.
 8. **Instant World Time and hourly weather (`0.7.x`).** Added a zero-network IANA timezone screen (`"Milan time"`, `"what time is it in Chicago"`) with GMT offsets and a 24-hour day/night diff bar, plus hourly forecast, AQI, UV, and humidity lookups from Pebble's `weather/location` source.
 9. **Ramble long-form voice notes via Parakeet (`0.8.0`).** Built-in Pebble `DictationSession` cuts off after a few seconds or brief pauses. Added a **Ramble** row in the Down menu that uses SDK 4.44's `mic_stream_to_phone_start()` to stream raw 16 kHz PCM to PebbleKit JS for up to 5 minutes with a live timer, uploads over `watch.hritish.com/ramble` (no Tailscale needed), transcribes on the Air with `parakeet-unified-en-0.6b-Q8_0.gguf` via a short-lived `transcribe.cpp` Metal binary (~0.45 s warm, zero idle RAM), and writes directly to `~/vault/Inbox/` with a `#watch` log mirror.
-10. **Lossless Discord voice notes (`0.8.1`–`0.8.2`).** Added a **Voice note** row in the Down menu sharing the same 5-minute raw mic streamer. Initially compressed to 4-bit IMA-ADPCM + 24 kbps VoIP Opus, which crushed quiet watch speech (~−45 dBFS) down to ~13 dB SNR alongside start/stop vibration thumps. Switched to lossless 16 kHz PCM upload from the phone, removed the in-recording haptic pulses in `ramble.c`, and updated the Air to apply a single clean linear gain + 70 Hz high-pass into lossless 16 kHz mono **FLAC** (`~15 KB/s`, ~2× smaller than WAV, zero lossy re-encoding) posted straight to Discord `#voice-notes`.
+10. **High-quality compressed Discord voice notes (`0.8.1`–`0.8.2`).** Added a **Voice note** row in the Down menu sharing the same 5-minute raw mic streamer. Initially compressed to 4-bit IMA-ADPCM + 24 kbps VoIP Opus, which crushed quiet watch speech (~−45 dBFS) down to ~13 dB SNR alongside start/stop vibration thumps. Switched to lossless 16 kHz PCM upload from the phone, removed the in-recording haptic pulses in `ramble.c`, and updated the Air to apply a single clean linear gain + 70 Hz high-pass into transparent **64 kbps VBR Ogg Opus (`-application audio`)** (`~7 KB/s`, ~2 MB for a full 5-min recording, well under Discord's 10 MB free limit) posted straight to Discord `#voice-notes`.
 
 ## Architecture
 
@@ -37,7 +37,7 @@ flowchart TB
         Bridge -->|"POST /ask (LLM)"| API["Hermes api_server (:8642)"]
         Bridge -->|"POST /ramble (WAV)"| Parakeet["parakeet-transcribe (Parakeet 0.6B Metal)"]
         Parakeet --> Vault
-        Bridge -->|"POST /voice-note (PCM -> .flac)"| VoiceCh["Discord #voice-notes"]
+        Bridge -->|"POST /voice-note (PCM -> 64k .ogg)"| VoiceCh["Discord #voice-notes"]
         Bridge -.->|"parallel thread mirror + handoff"| Discord
 
         Discord <--> GW["Hermes Gateway + watch-capture"]
@@ -82,7 +82,7 @@ sequenceDiagram
 - **Down menu** (wraps top to bottom, touch-scrollable on `emery`, `flint`, `gabbro`):
   - **Chats:** last 12 `#watch` threads; Select loads history and continues the conversation.
   - **Ramble:** raw watch mic streaming (`mic_stream_to_phone_start`, up to 5 min) with a live timer. Select stops and uploads to `watch.hritish.com/ramble` → local Parakeet 0.6B on the Air → Obsidian `~/vault/Inbox/` + on-watch Notes list. Back cancels.
-  - **Voice note:** same 5-minute raw mic streamer, uploaded as lossless 16 kHz PCM WAV to `watch.hritish.com/voice-note` → linear gain normalization + 70 Hz high-pass into lossless `.flac` (~15 KB/s) on the Air → posted directly to Discord `#voice-notes`. Back cancels.
+  - **Voice note:** same 5-minute raw mic streamer, uploaded as lossless 16 kHz PCM WAV to `watch.hritish.com/voice-note` → linear gain normalization + 70 Hz high-pass into 64 kbps VBR Ogg Opus (`-application audio`, ~7 KB/s) on the Air → posted directly to Discord `#voice-notes`. Back cancels.
   - **Limits:** Claude (orange), Codex (cyan), OpenRouter (green) — % remaining bar, white vertical even-pace tick, reset countdown. Select forces a live refresh.
   - **Alarms / Timers / Reminders / Notes:** local watch lists with timeline pins and live app-glance countdowns.
   - **Reasoning:** cycles `None (fastest)` / `Low` / `Medium` / `High` live on Hermes; synced with phone settings.
