@@ -29,12 +29,14 @@ function bridgeEnabled() {
   return !!(secrets.bridgeUrl && secrets.bridgeToken);
 }
 
-function bridgeReq(method, path, body, done) {
+// The day here, whatever the Air's own clock is set to.
+function bridgeReq(method, path, body, done, timeoutMs) {
   var xhr = new XMLHttpRequest();
   xhr.open(method, secrets.bridgeUrl + path);
   xhr.setRequestHeader('Authorization', 'Bearer ' + secrets.bridgeToken);
+  xhr.setRequestHeader('X-Utc-Offset', String(-new Date().getTimezoneOffset()));
   if (body !== null && body !== undefined) xhr.setRequestHeader('Content-Type', 'application/json');
-  xhr.timeout = 12000;
+  xhr.timeout = timeoutMs || 12000;
   xhr.onload = function () {
     var parsed = null;
     try { parsed = JSON.parse(xhr.responseText); } catch (e) {}
@@ -165,7 +167,7 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
   if (!posted) return false;
   var id = thread || posted;
   var after = thread ? '&after=' + posted : '';
-  if (!thread) localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: posted, at: Date.now() }));
+  if (!thread) setChat(++newest, '', posted);
   var started = Date.now(), nudged = started;
   var parts = {}, lastNew = 0, lastStep = '';
   function tick() {
@@ -225,90 +227,111 @@ function awaitReply(res, question, show, log, stillWaiting, gaveUp, thread) {
   return true;
 }
 
-// Direct Cloudflare Tunnel bridge to Air (~270ms for fast paths, ~3s for Hermes LLM turns,
-// mirrored to Discord #watch threads for Chats & continuation). Calls onFallback() if the bridge
-// is unreachable so the caller seamlessly falls back to Discord.
-function askDirect(question, thread, onAnswer, onProgress, onTimeout, onFallback, log) {
+function newId() {
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+}
+
+// Follows a run on the Air until it ends. The bridge holds each request until something changes, so
+// steps and the answer arrive as they happen. onStep(text) as it works; done(run), or done(null)
+// when it was lost or took too long.
+function wait(runId, onStep, done) {
+  var started = Date.now(), nudged = started, rev = 0, misses = 0, lastStep = '';
+  function next() {
+    bridgeReq('GET', '/run/' + runId + '?rev=' + rev + '&wait=8', null, function (status, run) {
+      if (status === 200 && run) {
+        misses = 0;
+        rev = run.rev || 0;
+        if (run.status !== 'running') { done(run); return; }
+        if (run.step && run.step !== lastStep) {
+          lastStep = run.step;
+          nudged = Date.now();
+          if (onStep) onStep(lastStep);
+        }
+      } else if (status === 404 || ++misses > 8) {
+        done(null);
+        return;
+      }
+      if (Date.now() - started > GIVE_UP_MS) { done(null); return; }
+      if (onStep && Date.now() - nudged >= NUDGE_MS) {
+        nudged = Date.now();
+        onStep(lastStep);
+      }
+      setTimeout(next, status === 200 ? 50 : 1000);
+    }, 14000);
+  }
+  next();
+}
+
+// The conversation follow-ups go to. Only the newest question may set it: an older answer landing
+// late must not take the chat over.
+var newest = 0;
+function setChat(turn, conv, thread) {
+  if (turn !== newest) return;
+  localStorage.setItem(CHAT_KEY, JSON.stringify({ conv: conv || '', thread: thread || '', at: Date.now() }));
+}
+
+// Straight to the Air through the tunnel. chat is the conversation to follow up ({ conv, thread }), or
+// null for a new one. onAnswer(ok, text, run) once, onProgress(step), and onFallback() when the
+// question never got there, so Discord can carry it instead.
+function askDirect(question, chat, onAnswer, onProgress, onFallback, log) {
   if (!bridgeEnabled()) { if (onFallback) onFallback(); return; }
-  var started = Date.now(), nudged = started, lastStep = '';
-  bridgeReq('POST', '/ask', { message: question, thread_id: thread || '' }, function (status, res) {
-    if (status !== 200 || !res || !res.ok) {
-      if (log) log('watch-bridge unavailable (' + status + '), falling back to Discord');
+  var id = newId();
+  var turn = ++newest;
+  if (!chat) setChat(turn, id, '');
+  function follow() {
+    wait(id, onProgress, function (run) {
+      if (!run) { onAnswer(0, 'No answer yet. It will be in Discord #watch.'); return; }
+      setChat(turn, run.conv || (chat && chat.conv) || id, run.thread_id || (chat && chat.thread));
+      if (run.status === 'failed') { onAnswer(0, 'Hermes stopped: ' + (run.error || 'something failed')); return; }
+      var answer = cleanReply(run.reply || '(no reply)');
+      remember(question, answer);
+      onAnswer(1, answer, run);
+    });
+  }
+  bridgeReq('POST', '/ask', { id: id, message: question, thread_id: (chat && chat.thread) || '', conv: (chat && chat.conv) || '' }, function (status, res) {
+    if (status === 200 && res && res.ok) {
+      if (res.done) {
+        var direct = cleanReply(res.reply || 'Done.');
+        remember(question, direct);
+        onAnswer(1, direct);
+        return;
+      }
+      follow();
+      return;
+    }
+    if (status) { // it answered, and said no
+      if (log) log('watch-bridge said ' + status + ', using Discord');
       if (onFallback) onFallback();
       return;
     }
-    if (res.thread_id && !thread) {
-      localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: res.thread_id, at: Date.now() }));
-    }
-    if (res.done) {
-      var direct = cleanReply(res.reply || 'Done.');
-      remember(question, direct);
-      onAnswer(direct);
-      return;
-    }
-    var runId = res.run_id;
-    function poll() {
-      bridgeReq('GET', '/run/' + runId, null, function (st, body) {
-        if (st === 200 && body) {
-          if (body.thread_id && !thread) {
-            localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: body.thread_id, at: Date.now() }));
-          }
-          if (body.status === 'completed') {
-            var ans = cleanReply(body.reply || '(no reply)');
-            remember(question, ans);
-            onAnswer(ans);
-            return;
-          }
-          if (body.status === 'failed') {
-            onAnswer('Hermes error: ' + (body.error || 'failed'));
-            return;
-          }
-          if (body.step && body.step !== lastStep) {
-            lastStep = body.step;
-            nudged = Date.now();
-            if (onProgress) onProgress(lastStep);
-          }
-        }
-        if (Date.now() - started > GIVE_UP_MS) {
-          if (onTimeout) onTimeout();
-          return;
-        }
-        if (onProgress && Date.now() - nudged >= NUDGE_MS) {
-          nudged = Date.now();
-          onProgress(lastStep);
-        }
-        setTimeout(poll, 500);
-      });
-    }
-    setTimeout(poll, 500);
+    // No answer: it may still have arrived. Look for the run before asking anyone else.
+    bridgeReq('GET', '/run/' + id, null, function (st) {
+      if (st === 200) { follow(); return; }
+      if (log) log('watch-bridge unreachable, using Discord');
+      if (onFallback) onFallback();
+    }, 6000);
   });
 }
 
-// A follow-up said on the chat screen: use the Cloudflare bridge when available, else Discord.
-// answer(ok, text) is called once; onProgress(step) as Hermes runs tools.
+// A follow-up said on the chat screen: the tunnel when it's up, else Discord.
+// answer(ok, text, run) is called once; onProgress(step) as Hermes runs tools.
 function followUp(text, answer, log, onProgress) {
   var chat = null;
   try { chat = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null'); } catch (e) {}
-  if (!chat || !chat.thread) { answer(0, 'No conversation to follow up. Ask from the home screen.'); return; }
+  if (!chat || !(chat.thread || chat.conv)) { answer(0, 'No conversation to follow up. Ask from the home screen.'); return; }
+  function step(words) { if (onProgress && words) onProgress(words); }
   function viaDiscord() {
+    if (!chat.thread) { answer(0, 'Can\'t reach Hermes right now.'); return; }
     if (!Pebble.invokeAction) { answer(0, 'Couldn\'t reach the Hermes plugin.'); return; }
     Pebble.invokeAction({ plugin: brand.uuid, action: 'send_to_agent', args: { message: text, thread_id: chat.thread } })
       .then(function (res) {
         if (!res || !res.ok) { answer(0, (res && res.message) || 'Couldn\'t send it.'); return; }
-        var waiting = awaitReply(res, text, function (h, body) { answer(1, body); }, log,
-          function (step) { if (onProgress && step) onProgress(step); },
+        var waiting = awaitReply(res, text, function (h, body) { answer(1, body); }, log, step,
           function () { answer(0, 'No answer yet. It will be in Discord #watch.'); }, chat.thread);
         if (!waiting) answer(0, 'Sent, but can\'t read the answer here.');
       }, function () { answer(0, 'Couldn\'t reach the Hermes plugin.'); });
   }
-  if (bridgeEnabled()) {
-    askDirect(text, chat.thread, function (body) { answer(1, body); },
-      function (step) { if (onProgress && step) onProgress(step); },
-      function () { answer(0, 'No answer yet. It will be in Discord #watch.'); },
-      viaDiscord, log);
-    return;
-  }
-  viaDiscord();
+  askDirect(text, chat, answer, step, viaDiscord, log);
 }
 
 // ---------------------------------------------------------------- Chats
@@ -356,7 +379,7 @@ function listThreads(done) {
 function openThread(index, done) {
   var t = threadList[index];
   if (!t) { done(0, 'That chat is gone. Back and reopen Chats.'); return; }
-  localStorage.setItem(CHAT_KEY, JSON.stringify({ thread: t.id, at: Date.now() }));
+  setChat(++newest, '', t.id);
   get('/channels/' + t.id + '/messages?limit=50', function (status, list) {
     if (status !== 200 || !list) { done(0, 'Couldn\'t load it (Discord ' + status + ').'); return; }
     var lines = [];
@@ -493,4 +516,4 @@ function flushQueue(log) {
   }, function () {});
 }
 
-module.exports = { approvalNote: approvalNote, isNotice: isNotice, cleanReply: cleanReply, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, setReasoning: setReasoning, bridgeEnabled: bridgeEnabled, askDirect: askDirect, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };
+module.exports = { approvalNote: approvalNote, isNotice: isNotice, cleanReply: cleanReply, progressStep: progressStep, formatLimits: formatLimits, fetchLimits: fetchLimits, setReasoning: setReasoning, bridgeEnabled: bridgeEnabled, askDirect: askDirect, request: bridgeReq, wait: wait, newId: newId, listThreads: listThreads, openThread: openThread, enabled: enabled, isSelf: isSelf, awaitReply: awaitReply, followUp: followUp, flushQueue: flushQueue, HISTORY_KEY: HISTORY_KEY };

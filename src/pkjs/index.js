@@ -21,6 +21,8 @@ var coin = require('./coin');
 var worldtime = require('./worldtime');
 var rambleMod = require('./ramble');
 var hermes = require('./hermes'); // Bedroq: Hermes replies and the offline queue
+var captureMod = require('./capture'); // Bedroq: notes, reminders and tasks, into the list on the Mac
+var tasksMod = require('./tasks');     // Bedroq: looking at that list and ticking it off
 
 var AGENT_ACTION = 'send_to_agent';
 // "Isn't available" comes back before the plugin takes the message, so trying again can't
@@ -339,16 +341,78 @@ function clip(text, max) {
 
 // ------------------------------------------------------------------ the work
 
+// Bedroq: the list on the Mac, over the bridge. Off in a build without one (and in tests that
+// don't fake a connection), where notes and reminders go through plugins as in Bucky.
+var env = {
+  send: function (message) { send(message); },
+  request: hermes.request,
+  wait: hermes.wait,
+  id: hermes.newId,
+  load: load,
+  save: save,
+  log: log,
+  now: function () { return new Date(); },
+  clock: function (date) { return prefs.time(date); },
+  setTimeout: function (fn, ms) { return setTimeout(fn, ms); },
+  changed: function (items, gone) { capture.settle(items, gone); }
+};
+var capture = captureMod.create(env);
+var tasks = tasksMod.create(env);
+
+function listOn() {
+  return hermes.bridgeEnabled() && typeof XMLHttpRequest !== 'undefined';
+}
+
+// Another app picked for notes or reminders in settings still gets them.
+function pickedElsewhere(kind) {
+  var saved = load(kind === 'note' ? STORE.notePlugin : kind === 'reminder' ? STORE.reminderPlugin : STORE.listPlugin, '');
+  return !!saved && saved !== ON_WATCH && saved !== brand.uuid;
+}
+
+// Something to save or a question about the list. True when it's dealt with here.
+function listAsk(text, requestId, agents) {
+  if (!listOn()) return false;
+  var c = captureMod.read(text, new Date());
+  if (c) {
+    if (c.ask) { sendToAgent(hermesAgent(agents), text, requestId); return true; }
+    var kind = c.kind === 'note' ? 'note' : c.kind === 'reminder' ? 'reminder' : 'list';
+    if (!enabled(kind + 's') || pickedElsewhere(kind)) return false;
+    if (c.empty) {
+      result(requestId, 0, c.kind === 'reminder' ? 'Remind you of what?' : 'What should it say?', 'Say it all in one go, like "remind me to call mum tomorrow at 5".');
+      return true;
+    }
+    if (c.smart) capture.saveSeveral(c, requestId, function (words) { result(requestId, 2, words, ''); });
+    else capture.save(c, requestId, function (note) { send({ NOTE_SAVED: captureMod.cut(note, 155) }); });
+    return true;
+  }
+  var t = tasksMod.ask(text, new Date());
+  if (!t) return false;
+  if (t.op === 'list') {
+    result(requestId, 2, 'Getting your list...', '');
+    tasks.list(t.view, requestId);
+  } else {
+    result(requestId, 2, t.op === 'done' ? 'Ticking it off...' : 'Moving it...', '');
+    tasks.speak(t, requestId, function () { sendToAgent(selectedAgent(agents), text, requestId); });
+  }
+  return true;
+}
+
+function hermesAgent(agents) {
+  for (var i = 0; i < agents.length; i++) if (hermes.isSelf(agents[i])) return agents[i];
+  return selectedAgent(agents);
+}
+
 function handleTranscript(text, requestId) {
   log('heard: ' + text);
   transcriptLog.heard(requestId, text);
   prefs.refresh();
+  var agents = listAgents();
+  if (listAsk(text, requestId, agents)) return;
   if (coin.ask(text)) {
     var side = coin.flip();
     send({ REQ_ID: requestId, RESULT_OK: 1, RESULT_TEXT: side, RESULT_DETAIL: 'Flipped a coin.', COIN: side === 'Tails' ? 2 : 1 });
     return;
   }
-  var agents = listAgents();
   var addressed = intent.pickAgent(text, agents);
   if (addressed) {
     sendToAgent(addressed.agent, addressed.message, requestId);
@@ -573,15 +637,24 @@ function sendToAgent(agent, message, requestId) {
     var quoted = '"' + message + '"';
     result(requestId, 2, 'Hermes is thinking...', quoted);
     hermes.askDirect(message, null,
-      function (body) { chat(requestId, 1, 1, message, body); },
+      function (ok, body, run) {
+        chat(requestId, 1, ok, message, body);
+        fromRun(run);
+      },
       function (step) { result(requestId, 2, step || 'Hermes is thinking...', quoted); },
-      function () { result(requestId, 1, 'Sent to Hermes', 'No answer yet. It will be in Discord #watch.'); },
       function () { attemptAgent(agent, message, requestId, 0); },
       log);
     return;
   }
   result(requestId, 2, 'Sending to ' + agent.name + '...', '"' + message + '"');
   attemptAgent(agent, message, requestId, 0);
+}
+
+// What Hermes added, moved or finished on the list while answering: the watch buzzes to match.
+function fromRun(run) {
+  if (!run || !run.items) return;
+  capture.settle(run.items, run.gone);
+  if (run.items.length || (run.gone && run.gone.length)) tasks.warm();
 }
 
 function attemptAgent(agent, message, requestId, retries) {
@@ -1062,6 +1135,28 @@ function syncPins(text) {
   log('pins: ' + next.pins.length + ' up, ' + next.remove.length + ' down');
 }
 
+// Done on a ringing reminder: "seconds<tab>words". Kept until the list has it.
+var DONE_KEY = 'bedroq.ringDone';
+function ringDone(text) {
+  var p = text.split('\t');
+  var id = capture.ringId(p[1] || '', +p[0]);
+  if (!id) return;
+  var waiting = load(DONE_KEY, []);
+  if (waiting.indexOf(id) < 0) waiting.push(id);
+  save(DONE_KEY, waiting.slice(-20));
+  sendRingDone();
+}
+
+function sendRingDone() {
+  load(DONE_KEY, []).forEach(function (id) {
+    tasks.change({ id: id, op: 'done' }, function (status) {
+      if (!status || status === 401) return; // no connection: next time
+      save(DONE_KEY, load(DONE_KEY, []).filter(function (x) { return x !== id; }));
+      tasks.warm();
+    });
+  });
+}
+
 // Ramble long-form voice notes (ramble.js): streams raw PCM to watch.hritish.com/ramble.
 var ramble = rambleMod.create({
   log: log,
@@ -1085,6 +1180,11 @@ Pebble.addEventListener('ready', function () {
   pushSettings();
   refreshChatNames(false);
   hermes.flushQueue(log);
+  if (listOn()) {
+    sendRingDone();
+    capture.flush(function () { tasks.warm(); });
+    capture.sync();
+  }
 });
 
 Pebble.addEventListener('appmessage', function (e) {
@@ -1103,6 +1203,27 @@ Pebble.addEventListener('appmessage', function (e) {
     }
     // A transcript can carry the end of listening with it.
     if (payload.TRANSCRIPT === undefined) return;
+  }
+  if (payload.TASKS !== undefined) {
+    if (listOn()) tasks.list(String(payload.TASKS), 0);
+    else send({ TASKS: '!Tasks need the bridge. Rebuild Bedroq with it.' });
+    return;
+  }
+  if (payload.TASK_DO !== undefined) {
+    tasks.act(String(payload.TASK_DO));
+    return;
+  }
+  if (payload.UNDO !== undefined) {
+    var undoId = payload.UNDO | 0;
+    capture.undo(undoId, function (ok) {
+      send({ REQ_ID: undoId, CARD: captureMod.card(ok ? 1 : 0, 'undone', ok ? 'Taken back' : 'Couldn\'t undo', '', '', ok ? '' : 'It\'s still in your inbox') });
+      tasks.warm();
+    });
+    return;
+  }
+  if (payload.RING_DONE !== undefined) {
+    ringDone(String(payload.RING_DONE));
+    return;
   }
   if (payload.PINS !== undefined) {
     syncPins(String(payload.PINS));
@@ -1129,7 +1250,7 @@ Pebble.addEventListener('appmessage', function (e) {
     lastFollowUp = followId;
     log('follow-up: ' + payload.FOLLOWUP);
     hermes.followUp(String(payload.FOLLOWUP),
-      function (ok, text) { chat(followId, 2, ok, '', text); },
+      function (ok, text, run) { chat(followId, 2, ok, '', text); fromRun(run); },
       log,
       function (step) { send({ REQ_ID: followId, CHAT: 4, RESULT_TEXT: clip(step, 60) }); });
     return;

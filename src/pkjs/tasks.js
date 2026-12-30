@@ -1,0 +1,191 @@
+// Bedroq: looking at the list on the Mac and changing it by voice or from the Tasks screen.
+// ask(text) says what was wanted, or null; create(env) talks to the bridge.
+
+var brand = require('./brand');
+var capture = require('./capture');
+var times = require('./when');
+
+var CACHE = 'bedroq.tasks'; // the last Today list, so the screen opens at once
+var SHOWN = 16;
+var TITLES = { today: 'Today', tomorrow: 'Tomorrow', week: 'This week', late: 'Late', inbox: 'Inbox', all: 'All tasks', ideas: 'Ideas' };
+
+var LEAD = new RegExp('^(?:(?:ok|okay|hey|hi|' + brand.wake + '|please|can you|could you|will you|so|and)[,.\\s]+)*(?:(?:show|tell|give|read)\\s+me\\s+)?', 'i');
+var THINGS = '(?:tasks?|to[\\s-]?dos?(?:\\s+lists?)?|task\\s+list|list|reminders\\s+list|plate|inbox|bedroq|bedrock)';
+var DAY = '(?:\\s+(?:for\\s+|from\\s+|due\\s+)?(today|tonight|tomorrow|this week|the week))?';
+var LOOKS = [
+  new RegExp('^(?:what(?:\'s|s| is| are)?|what do i have|do i have (?:anything|something)|is there anything|anything)\\s+(?:(?:left|still|due)\\s+)?(?:on|in)\\s+(?:my\\s+|the\\s+)?(' + THINGS + ')' + DAY + '$', 'i'),
+  new RegExp('^(?:(?:show|list|open|see|check|view|read|get)\\s+)?(?:(?:all\\s+)?(?:of\\s+)?my\\s+|the\\s+|all\\s+(?:my\\s+)?)?(' + THINGS + ')' + DAY + '$', 'i'),
+  new RegExp('^(?:what|which)\\s+(tasks?|to[\\s-]?dos?|things)\\s+(?:do i have|are (?:there|due|left)|have i got)(?:\\s+(?:left|to do|due))?' + DAY + '$', 'i'),
+  new RegExp('^what\\s+(?:do i (?:have|need|got)|have i got|should i|am i supposed|is there|\'s left|is left)()(?:\\s+(?:to\\s+)?(?:do|left|due|get done|to do))*(?:\\s+(?:now|next))?' + DAY + '$', 'i'),
+  new RegExp('^(?:what(?:\'s|s| is)|anything|is anything|show me what(?:\'s|s| is))\\s+()due' + DAY + '$', 'i')
+];
+var LATE = /^(?:what(?:'s|s| is| am i| tasks are)?|anything|is anything|show|list|my)\s*(?:my\s+|me\s+)?(?:late|overdue|running late|behind)(?:\s+(?:on|tasks?|to[\s-]?dos?))?$/i;
+var DONE = [
+  /^(?:mark|check|tick|cross|set)\s+(?:off\s+)?(.+?)\s+(?:as\s+)?(?:done|complete|completed|finished|off)$/i,
+  /^(?:check|tick|cross)\s+off\s+(.+)$/i,
+  /^complete\s+(.+)$/i,
+  /^i(?:'m| am|'ve| have)?\s+(?:just\s+)?(?:already\s+)?(?:did|done|finished|completed)\s+(?:with\s+)?(.+)$/i,
+  /^(?:done|finished)\s+(?:with\s+)?(.+)$/i,
+  /^(.+?)\s+is\s+(?:done|finished|complete|completed)$/i
+];
+var MOVE = /^(?:move|push|reschedule|postpone|shift|change|bump)\s+(.+)$/i;
+var NOT_TASKS = /\b(?:alarms?|timers?|meetings?|events?|calendar|emails?|messages?|lights?|volume|songs?|music|threads?|chats?)\b/i;
+
+function clean(text) {
+  return String(text || '').replace(/[\u2018\u2019]/g, '\'').replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
+}
+
+function viewOf(thing, day) {
+  day = String(day || '').toLowerCase();
+  if (/inbox/i.test(thing)) return 'inbox';
+  return day === 'tomorrow' ? 'tomorrow' : /week/.test(day) ? 'week' : 'today';
+}
+
+function ask(text, now) {
+  var t = clean(text).replace(LEAD, '');
+  var m, i;
+  if (LATE.test(t)) return { op: 'list', view: 'late' };
+  for (i = 0; i < LOOKS.length; i++) {
+    if ((m = LOOKS[i].exec(t))) return { op: 'list', view: viewOf(m[1], m[2]) };
+  }
+  if (NOT_TASKS.test(t)) return null;
+  for (i = 0; i < DONE.length; i++) {
+    if ((m = DONE[i].exec(t)) && !/^(?:it|that|this|here|there|what.*|i|we|you|everything|all|nothing)$/i.test(m[1])) return { op: 'done', name: m[1] };
+  }
+  if ((m = MOVE.exec(t))) {
+    var w = times.find(m[1].replace(/\s+to\s+(?=\S+(?:\s\S+){0,5}$)/i, ' '), now);
+    if (w && w.rest && !w.several && !w.past) return { op: 'when', name: w.rest, when: w };
+  }
+  return null;
+}
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+// env: send, request, load, save, clock, now, changed(items, gone) for what buzzes on the watch.
+function create(env) {
+  var shown = { token: 0, view: '', items: [] };
+  var asked = 0;
+
+  function when(item, view) {
+    var now = env.now();
+    var w = capture.itemWhen(item, now);
+    if (!w) return (item.lists || [])[0] || (item.kind !== 'task' ? item.kind.charAt(0).toUpperCase() + item.kind.slice(1) : '');
+    var time = w.time ? env.clock(new Date(w.day.getFullYear(), w.day.getMonth(), w.day.getDate(), w.time.h, w.time.m)) : '';
+    if (item.late_since) {
+      var since = capture.itemWhen({ date: item.late_since }, now);
+      return 'Late' + (since ? ', ' + capture.dayWords(since.day, now) : '');
+    }
+    if (view === 'today' || view === 'tomorrow') return time || (item.lists || [])[0] || '';
+    return capture.whenWords(w, now, env.clock);
+  }
+
+  // First line: token, title, how many more there are. Then one task a line: flags, words, when.
+  function pack(res, title) {
+    shown = { token: (shown.token % 30000) + 1, view: res.view, items: (res.items || []).slice(0, SHOWN) };
+    var used = 0, lines = [];
+    shown.items.forEach(function (it, i) {
+      var line = (it.late_since ? 'L' : it.kind !== 'task' ? 'N' : '-') + '\t' + capture.cut(it.title, 72).replace(/\t/g, ' ') + '\t' + capture.cut(when(it, res.view), 24);
+      used += line.length + 1;
+      if (used < 1150) lines.push(line);
+      else if (shown.items.length > i) shown.items = shown.items.slice(0, i);
+    });
+    var more = Math.max(0, (res.total || lines.length) - lines.length);
+    return [shown.token + '\t' + title + '\t' + more].concat(lines).join('\n');
+  }
+
+  function stats(res) {
+    if (!res.counts) return;
+    env.send({ STATS: res.counts.today + '\t' + res.counts.late + '\t' + res.counts.inbox });
+  }
+
+  // Sends a list to the watch: the kept one at once, then the fresh one if it differs.
+  function list(view, requestId) {
+    view = TITLES[view] ? view : 'today';
+    var mine = ++asked;
+    var cached = view === 'today' ? env.load(CACHE, null) : null;
+    var day = env.now().toDateString();
+    var sent = '';
+    function push(res) {
+      var body = pack(res, TITLES[view]);
+      var rows = body.slice(body.indexOf('\t'));
+      if (rows === sent) return;
+      sent = rows;
+      var msg = { TASKS: body };
+      if (requestId) { msg.REQ_ID = requestId; requestId = 0; }
+      env.send(msg);
+    }
+    if (cached && cached.day === day && cached.res) push(cached.res);
+    env.request('GET', '/tasks?view=' + view, null, function (status, res) {
+      if (status === 200 && res && res.ok) {
+        if (view === 'today') env.save(CACHE, { day: day, res: res });
+        if (mine === asked) push(res);
+        stats(res);
+        return;
+      }
+      if (mine === asked && !sent) {
+        var msg = { TASKS: '!Can\'t reach your list. Check the phone\'s connection.' };
+        if (requestId) msg.REQ_ID = requestId;
+        env.send(msg);
+      }
+    }, 9000);
+  }
+
+  // Quietly, when Bedroq opens: the counts for the home screen and a warm copy of Today.
+  function warm() {
+    env.request('GET', '/tasks?view=today', null, function (status, res) {
+      if (status !== 200 || !res || !res.ok) return;
+      env.save(CACHE, { day: env.now().toDateString(), res: res });
+      stats(res);
+    }, 9000);
+  }
+
+  function change(body, done) {
+    env.request('POST', '/task', body, function (status, res) {
+      if (status === 200 && res && res.ok && res.item) {
+        if (body.op === 'done') env.changed([], [res.item.id]);
+        else env.changed([res.item], []);
+        env.save(CACHE, null);
+      }
+      done(status, res);
+    }, 9000);
+  }
+
+  // Select on the Tasks screen: "token<tab>row<tab>op".
+  function act(text) {
+    var p = String(text).split('\t');
+    var item = +p[0] === shown.token ? shown.items[+p[1]] : null;
+    if (!item) { list(shown.view || 'today'); return; }
+    change({ id: item.id, op: p[2] }, function (status, res) {
+      if (status === 200 && res && res.ok) { warm(); return; }
+      env.send({ TASKS: '!That didn\'t save. Check the phone\'s connection.' });
+    });
+  }
+
+  // "Mark the essay done", "move the dentist to Friday". otherwise() when nothing on the list fits.
+  function speak(a, requestId, otherwise) {
+    var body = { op: a.op, name: a.name };
+    if (a.op === 'when') {
+      body.date = a.when.day.getFullYear() + '-' + pad(a.when.day.getMonth() + 1) + '-' + pad(a.when.day.getDate());
+      if (a.when.time) body.time = pad(a.when.time.h) + ':' + pad(a.when.time.m);
+    }
+    change(body, function (status, res) {
+      if (status === 200 && res && res.ok) {
+        var words = a.op === 'when' ? capture.whenWords(a.when, env.now(), env.clock) : '';
+        env.send({ REQ_ID: requestId, CARD: capture.card(1, a.op === 'done' ? 'done' : 'reminder', a.op === 'done' ? 'Done!' : 'Moved',
+          res.item.title, words, a.op === 'done' ? 'Ticked off your list' : '') });
+        warm();
+        return;
+      }
+      if (status === 200 && res && res.error === 'which') {
+        env.send({ REQ_ID: requestId, TASKS: pack({ view: 'which', items: res.items, total: res.items.length }, 'Which one?') });
+        return;
+      }
+      if (status === 200 && res && res.error === 'none') { otherwise(); return; }
+      env.send({ REQ_ID: requestId, CARD: capture.card(0, 'done', 'Didn\'t save', a.name, '', status ? 'The list said no' : 'No connection') });
+    });
+  }
+
+  return { list: list, warm: warm, act: act, speak: speak, change: change };
+}
+
+module.exports = { ask: ask, create: create };
