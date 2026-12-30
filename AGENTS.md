@@ -1,8 +1,7 @@
 # AGENTS.md — Bedroq (Pebble Voice Assistant + Hermes)
 
-Bedroq is a Pebble watchapp + bundled PebbleKit JS plugin (`hritsh/bedroq`, forked from Bucky) that connects Hritish's Pebble Flip to his Hermes AI agent on the MacBook Air via Discord `#watch`.
-
-Read `docs/HANDOFF.md` for full architecture, Air setup, and history.
+Bedroq is a Pebble watchapp + bundled PebbleKit JS plugin (`hritsh/bedroq`, forked from Bucky) that connects a Pebble to the Hermes agent on the MacBook Air through `watch.hritish.com`, with Discord `#watch` as mirror and fallback.
+Read `PICKUP.md` first. `docs/HANDOFF.md` has the full architecture, but its request flow predates the tunnel.
 
 ## Quick Commands
 
