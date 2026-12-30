@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Bedroq's mascot: an original dark pixel-art character, drawn on a 22x27 grid.
+"""Bedroq's mascot: an original pixel-art girl, drawn on a 24x30 grid. Long black hair, a dashed white
+headband, one eye bandaged and the other dark red, a buttoned black dress with a white hem.
 
-Writes resources/images/sprite_{idle,talk,listen,wave}{,_big,~bw}.png, menu_icon{,~bw}.png and
+Writes every image she is in (sprites, chat head, icons), the thought cloud, the menu icons and
 docs/mascot-preview.png. Run from the repo root:  uv run --with pillow tools/mascot.py
 Colours are Pebble's 64-colour palette (each channel 0, 85, 170 or 255), so nothing shifts on the watch.
 """
@@ -10,118 +11,120 @@ from PIL import Image
 
 PAL = {
     ".": None,               # transparent
-    "K": (0, 0, 0),          # outline, hoodie
-    "H": (0, 0, 0),          # hair
-    "h": (85, 85, 85),       # hair shine
-    "S": (255, 255, 255),    # skin (pale)
-    "s": (255, 170, 170),    # skin shade
+    "K": (0, 0, 0),          # hair, outlines, shoes
+    "h": (85, 85, 85),       # strands of hair
+    "S": (255, 255, 255),    # skin
+    "s": (255, 170, 170),    # skin shade, blush
+    "B": (170, 170, 170),    # bandage
+    "b": (255, 255, 255),    # bandage, lit
     "E": (170, 0, 0),        # eye
-    "e": (255, 0, 0),        # eye glint
+    "e": (255, 85, 85),      # eye glint
     "M": (85, 0, 0),         # mouth
-    "W": (255, 255, 255),    # drawstrings, socks
-    "G": (0, 0, 0),          # hoodie seam
-    "C": (85, 85, 85),       # hoodie
-    "R": (255, 0, 85),       # hair pin
+    "W": (255, 255, 255),    # headband, collar, hem, socks
+    "C": (85, 85, 85),       # dress
+    "g": (170, 170, 170),    # buttons
 }
+W, H = 24, 30
 
 BASE = [
-    "......................",
-    ".......KKKKKKKK.......",
-    ".....KKHHHHHHHHKK.....",
-    "....KHHhhHHHHHHHHK....",
-    "...KHHhHHHHHHHHHRRK...",
-    "...KHHHHHHHHHHHHRRK...",
-    "...KHHHHHHHHHHHHHHK...",
-    "...KHHSSSSSSSSSSHHK...",
-    "...KHSSSSSSSSSSSSHK...",
-    "...KHSSeESSSSeESSHK...",
-    "...KHSSEESSSSEESSHK...",
-    "...KHSsSSSSSSSSsSHK...",
-    "...KHHSSSSMMSSSSHHK...",
-    "...KHHHSSSSSSSSHHHK...",
-    "...KHHHHKSSSSKHHHHK...",
-    "...KHHHKKKWKWKKKHHK...",
-    "...KHHKKKKWKWKKKKHK...",
-    "...KHHKKKKGKGKKKKHK...",
-    "...KKKKKKKGKGKKKKKK...",
-    "....KSKKKKKKKKKKKSK...",
-    "....KSKKKKKKKKKKKSK...",
-    ".....KKKKKKKKKKKKK....",
-    "......KKKKKKKKKKK.....",
-    ".......KWK...KWK......",
-    ".......KWK...KWK......",
-    ".......KKK...KKK......",
-    "......................",
+    "........KKKKKKKK........",
+    "......KKKKhKKhKKKK......",
+    ".....KKhKKKhhKKKhKK.....",
+    "....KKhKKhKKKKhKKhKK....",
+    "....KKKKhKKKKKKhKKKK....",
+    "...KKKKKKKKKKKKKKKKKK...",
+    "...KKhWWKWWKKWWKWWhKK...",
+    "...KhKKKKKKKKKKKKKKhK...",
+    "...KhKKhKKhKKhKKhKKhK...",
+    "...KhKKKhKKhKKKhKKKhK...",
+    "...KhKBBBBBBSKKKKSKhK...",
+    "...KhKbbBbbbSKEEKSKhK...",
+    "...KhKBBBBBBSKEeKSKhK...",
+    "...KhKSbbBbBBSEESSKhK...",
+    "...KhKSSSSSSSBBSSSKhK...",
+    "...KhKsSSSSMMSSSSsKhK...",
+    "...KhKKSSSSSSSSSSKKhK...",
+    "...KKhKKKsSSSSsKKKhKK...",
+    "...KKhKKKWWSSWWKKKhKK...",
+    "...KKhKCCCWKKWCCCKhKK...",
+    "...KKKKCCCgKKgCCCKKKK...",
+    "...KhKSKCCCKKCCCKSKhK...",
+    "....KKSKCCgKKgCCKSKK....",
+    "....KKSKCCCKKCCCKSKK....",
+    ".....KSKCKCCCCKCKSK.....",
+    "......KKCKCCCCKCKK......",
+    "......KWWWWWWWWWWK......",
+    "........KSSKKSSK........",
+    "........KWWKKWWK........",
+    "........KKKKKKKK........",
 ]
 
 
-def frame(edits):
-    rows = [list(r) for r in BASE]
-    # The hoodie's inside is grey, so it stands apart from the black hair.
-    for y in range(15, 23):
-        for x in range(6, 16):
-            if rows[y][x] == "K" and rows[y][x - 1] in "KC" and rows[y][x + 1] in "KCWG":
-                rows[y][x] = "C"
-    for (y, x), c in edits.items():
+def frame(edits=None, base=None):
+    rows = [list(r) for r in (base or BASE)]
+    for (y, x), c in (edits or {}).items():
         rows[y][x] = c
     return ["".join(r) for r in rows]
 
 
-def row_edits(y, text, x0):
+def row(y, x0, text):
+    """Edits that write text at (y, x0); spaces leave what is there."""
     return {(y, x0 + i): c for i, c in enumerate(text) if c != " "}
 
 
-# Talking: mouth open.
-TALK = frame({(12, 10): "M", (12, 11): "M", (13, 10): "M", (13, 11): "M"})
+def edits(*parts):
+    out = {}
+    for p in parts:
+        out.update(p)
+    return out
 
-# Listening: eyes glance to the side, right hand cupped by the ear (sleeve up the side).
-LISTEN = {(9, 7): "E", (9, 8): "e", (10, 7): "E", (10, 8): "E",
-          (9, 13): "E", (9, 14): "e", (10, 13): "E", (10, 14): "E"}
-LISTEN.update({(19, 17): "K", (20, 17): "K"})
-LISTEN.update(row_edits(8, "KKK", 18))
-LISTEN.update(row_edits(9, "KSSK", 18))
-LISTEN.update(row_edits(10, "KSSK", 18))
-LISTEN.update(row_edits(11, "KSK", 18))
-for y in range(12, 19):
-    LISTEN.update(row_edits(y, "KKK", 18))
-LISTEN = frame(LISTEN)
 
-# Waving: right arm raised in a sleeve, open hand, a small smile.
-WAVE = {(19, 17): "K", (20, 17): "K"}
-WAVE.update(row_edits(2, "K.K.K", 17))
-WAVE.update(row_edits(3, "KSKSK", 17))
-WAVE.update(row_edits(4, "KSSSK", 17))
-WAVE.update(row_edits(5, "KSSSK", 17))
-WAVE.update(row_edits(6, ".KSK", 17))
-for y in range(7, 18):
-    WAVE.update(row_edits(y, "KKK", 18))
-WAVE.update({(12, 9): "M", (12, 12): "M"})
-WAVE = frame(WAVE)
+# Her eye sits at x 13-16, y 10-13.
+def eye(*rows4):
+    return edits(*(row(10 + i, 13, r) for i, r in enumerate(rows4)))
 
-# Thinking: hand on her chin, mouth to one side, eyes glancing up. Two frames, eyes up-right and
-# up-left, so she looks around while the thought cloud fills.
-def think(right):
+
+SHUT = eye("KSSK", "SSSS", "KKKK", "SSSS")
+HAPPY = eye("SKKS", "KSSK", "SSSS", "ssSS")
+OPEN_MOUTH = edits(row(15, 11, "MM"), row(16, 11, "MM"))
+SMILE = edits(row(14, 10, "M"), row(14, 13, "M"), row(15, 11, "MM"))
+
+# No right arm by her side (viewer's right), for poses that move it.
+NO_RIGHT = edits(*(row(y, 17, "K") for y in range(21, 25)))
+NO_LEFT = edits(*(row(y, 6, "K") for y in range(21, 25)))
+
+
+def raised(side):
+    """An arm up and out from behind her hair, hand open. side: 1 viewer's right, -1 left."""
+    art = ["KK.KK", "KSKSK", "KSSSK", ".KSSK", "KSSK.", "KSK..", "KCK..", "KK..."]
     e = {}
-    for x in (7, 8, 13, 14):  # eyes move up a row
-        e[(10, x)] = "S"
-    lx, rx = (8, 14) if right else (7, 13)
-    for ex in (7, 13):
-        e[(8, ex)] = "E"; e[(8, ex + 1)] = "E"
-        e[(9, ex)] = "E"; e[(9, ex + 1)] = "E"
-    e[(8, lx)] = "e"; e[(8, rx)] = "e"
-    e.update({(12, 10): "S", (12, 11): "S", (12, 12): "M"})  # a small, sideways mouth
-    # Her right hand (viewer's left) as a fist under her chin, a grey sleeve down to the shoulder.
-    e.update(row_edits(13, "KSSK", 4))
-    e.update(row_edits(14, "KSSSK", 4))
-    e.update(row_edits(15, "KSsSK", 4))
-    e.update(row_edits(16, "KCCK", 4))
-    for y in range(17, 20):
-        e.update(row_edits(y, "KCCK", 4))
-    e.update({(19, 5): "C", (20, 5): "K"})  # that hand is no longer by her side
-    return frame(e)
+    for i, r in enumerate(art):
+        for k, c in enumerate(r):
+            if c != ".":
+                x = 19 + k if side > 0 else 4 - k
+                e[(8 + i, x)] = c
+    return e
 
 
-THINK_A, THINK_B = think(True), think(False)
+FRAMES = {
+    "idle": frame(),
+    "blink": frame(SHUT),
+    "talk": frame(OPEN_MOUTH),
+    "wave": frame(edits(NO_RIGHT, SMILE, raised(1))),
+    # A hand cupped by her ear, looking that way.
+    "listen": frame(edits(NO_RIGHT, eye("KKKK", "KSEE", "KSeE", "SSEE"),
+                          row(9, 19, "KKK"), row(10, 18, "KSSSK"), row(11, 18, "KSSSK"), row(12, 19, "KSSK"), row(13, 19, "KSK"),
+                          row(14, 19, "KSK"), row(15, 19, "KCK"), row(16, 19, "KK"))),
+    # Chin on her fist, looking up one way and then the other while the thought cloud fills.
+    "think_a": frame(edits(NO_LEFT, eye("KEeK", "KEEK", "SSSS", "SSSS"), row(15, 11, "SSM"),
+                           row(16, 7, "KSSK"), row(17, 7, "KSsK"), row(18, 7, "KSSK"), row(19, 7, "KSK"), row(20, 7, "KSK"))),
+    "think_b": frame(edits(NO_LEFT, eye("eEKK", "EEKK", "SSSS", "SSSS"), row(15, 11, "SSM"),
+                           row(16, 7, "KSSK"), row(17, 7, "KSsK"), row(18, 7, "KSSK"), row(19, 7, "KSK"), row(20, 7, "KSK"))),
+    # Both arms up: it worked.
+    "cheer": frame(edits(NO_LEFT, NO_RIGHT, HAPPY, SMILE, raised(1), raised(-1))),
+    # It didn't.
+    "sad": frame(edits(eye("SKKK", "SSSS", "KEEK", "SEES"), row(15, 11, "SS"), row(16, 10, "MMMM"), row(17, 10, "SSSS"))),
+}
 
 # The thought cloud, with one to three dots filled in. Its puffs trail down-left to her head.
 CLOUD = [
@@ -153,8 +156,8 @@ def cloud(dots):
     return ["".join(r) for r in rows]
 
 
-FRAMES = {"idle": frame({}), "talk": TALK, "listen": LISTEN, "wave": WAVE,
-          "think_a": THINK_A, "think_b": THINK_B}
+
+SMALL, BIG = (W * 3, H * 3), (W * 4, H * 4)
 
 
 def render(rows, scale, size, bw=False):
@@ -168,7 +171,7 @@ def render(rows, scale, size, bw=False):
             if col is None:
                 continue
             if bw:  # black and white watches: skin/whites white, the rest black
-                col = (255, 255, 255) if sum(col) >= 400 or c in "SeW" else (0, 0, 0)
+                col = (255, 255, 255) if  c in "SbWs" else (0, 0, 0)
             for dy in range(scale):
                 for dx in range(scale):
                     img.putpixel((ox + x * scale + dx, oy + y * scale + dy), col + (255,))
@@ -302,16 +305,16 @@ def inverted(path):
 def main():
     out = "resources/images"
     for name, rows in FRAMES.items():
-        assert all(len(r) == 22 for r in rows) and len(rows) == 27, name
-        render(rows, 3, (67, 82)).save(f"{out}/sprite_{name}.png")
-        render(rows, 4, (101, 122)).save(f"{out}/sprite_{name}_big.png")
-        render(rows, 3, (67, 82), bw=True).save(f"{out}/sprite_{name}~bw.png")
+        assert all(len(r) == W for r in rows) and len(rows) == H, name
+        render(rows, 3, SMALL).save(f"{out}/sprite_{name}.png")
+        render(rows, 4, BIG).save(f"{out}/sprite_{name}_big.png")
+        render(rows, 3, SMALL, bw=True).save(f"{out}/sprite_{name}~bw.png")
     for n in (1, 2, 3):
         rows = cloud(n)
         render(rows, 2, (40, 32)).save(f"{out}/cloud_{n}.png")
         render(rows, 3, (60, 48)).save(f"{out}/cloud_{n}_big.png")
         render(rows, 2, (40, 32), bw=True).save(f"{out}/cloud_{n}~bw.png")
-    head = [r[2:20] for r in frame({})[1:16]]  # 18x15 head and shoulders
+    head = [r[3:21] for r in FRAMES["idle"][3:18]]  # 18x15, her face
     # Launcher and store icons: her head on a red rounded square, so it shows on dark screens.
     backed(head, 1, 25).save(f"{out}/menu_icon.png")
     backed(head, 1, 25, bw=True).save(f"{out}/menu_icon~bw.png")
@@ -340,8 +343,9 @@ def main():
     sheet = Image.new("RGBA", (len(FRAMES) * 121 + 70, 142), (255, 0, 0, 255))
     sheet.alpha_composite(render(cloud(3), 3, (60, 48)), (len(FRAMES) * 121, 10))
     for i, name in enumerate(FRAMES):
-        sheet.alpha_composite(render(FRAMES[name], 4, (101, 122)), (10 + i * 121, 10))
+        sheet.alpha_composite(render(FRAMES[name], 4, BIG), (10 + i * 121, 10))
     sheet.save("docs/mascot-preview.png")
+
     print("wrote", len(FRAMES) * 3 + 2, "images and docs/mascot-preview.png")
 
 
