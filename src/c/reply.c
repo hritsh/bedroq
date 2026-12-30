@@ -8,22 +8,20 @@
 #include "app.h"
 
 #define HEADLINE_LEN 64
-#define BODY_LEN 1024
 #define PAD PBL_IF_ROUND_ELSE(18, 6)
 
 static Window *s_window;
 static ScrollLayer *s_scroll;
-static BitmapLayer *s_sprite;
+static Layer *s_sprite;
 static TextLayer *s_headline;
 static TextLayer *s_body;
 // Bedroq: two-tone. The sprite and headline sit on the theme colour; the words on white.
 static Layer *s_paper;
 static char s_headline_text[HEADLINE_LEN];
-static char s_body_text[BODY_LEN];
+static char *s_body_text;  // on the heap while the screen is up; a check's words are in quotes
 typedef enum { CheckNone = 0, CheckMessage, CheckTranscript, CheckFollowup } Check;
 static Check s_check;
 static int32_t s_confirm_id;
-static char s_said[BODY_LEN - 80];
 static int s_left;
 static AppTimer *s_tick;
 // The count, pinned to the bottom of the screen so it shows however far you've scrolled.
@@ -77,7 +75,6 @@ static void prv_stop_count(void) {
 
 // The words under the headline: what's being sent and the buttons. The count has its own strip.
 static void prv_check_body(void) {
-  snprintf(s_body_text, sizeof(s_body_text), "\"%s\"", s_said);
   snprintf(s_count_text, sizeof(s_count_text), "Sending in %ds", s_left);
   if (s_count) {
     layer_set_hidden(text_layer_get_layer(s_count), !s_tick);
@@ -88,14 +85,21 @@ static void prv_check_body(void) {
 static void prv_do_send(void) {
   Check check = s_check;
   int32_t id = s_confirm_id;
-  char said[sizeof(s_said)];
-  snprintf(said, sizeof(said), "%s", s_said);
+  // The words outlive the screen: closing it frees them.
+  char *said = s_body_text;
+  s_body_text = NULL;
+  if (said) {
+    size_t n = strlen(said);
+    memmove(said, said + 1, n);
+    if (n >= 2) said[n - 2] = '\0';
+  }
   prv_stop_count();
   s_check = CheckNone;
   window_stack_remove(s_window, true);
   if (check == CheckMessage) home_confirm_send(id);
-  else if (check == CheckTranscript) home_send_text(said);
-  else if (check == CheckFollowup) chat_send_followup(said);
+  else if (said && check == CheckTranscript) home_send_text(said);
+  else if (said && check == CheckFollowup) chat_send_followup(said);
+  free(said);
 }
 
 static void prv_count(void *ctx) {
@@ -173,8 +177,7 @@ static void prv_load(Window *window) {
 
   // A check screen is about reading what you said, so it drops the sprite and keeps the
   // headline to one line at the top; the words get the rest of the screen.
-  GBitmap *talk = check ? NULL : sprite_frame(SpriteTalk);
-  GSize size = talk ? gbitmap_get_bounds(talk).size : GSize(0, 0);
+  GSize size = check ? GSize(0, 0) : GSize(SPRITE_W, SPRITE_H);
   int top = check ? PBL_IF_ROUND_ELSE(16, 0) : PBL_IF_ROUND_ELSE(12, 4);
   GFont head_font = fonts_get_system_font(wide ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24_BOLD);
   // Wide screens put the headline beside the sprite when every word fits there; otherwise, and on
@@ -188,12 +191,10 @@ static void prv_load(Window *window) {
       stacked = prv_widest_word(s_headline_text, head_font) > column;
     }
   }
-  if (talk) {
+  if (!check) {
     int sprite_x = stacked ? (width - size.w) / 2 : 0;
-    s_sprite = bitmap_layer_create(GRect(sprite_x, top, size.w, size.h));
-    bitmap_layer_set_bitmap(s_sprite, talk);
-    bitmap_layer_set_compositing_mode(s_sprite, GCompOpSet);
-    scroll_layer_add_child(s_scroll, bitmap_layer_get_layer(s_sprite));
+    s_sprite = sprite_layer_create(GPoint(sprite_x, top), SpriteTalk);
+    scroll_layer_add_child(s_scroll, s_sprite);
   }
 
   GRect head_box;
@@ -269,7 +270,7 @@ static void prv_unload(Window *window) {
   if (s_paper) layer_destroy(s_paper);
   s_paper = NULL;
   text_layer_destroy(s_headline);
-  if (s_sprite) bitmap_layer_destroy(s_sprite);
+  if (s_sprite) layer_destroy(s_sprite);
   s_sprite = NULL;
   if (s_bar) action_bar_layer_destroy(s_bar);
   s_bar = NULL;
@@ -279,6 +280,8 @@ static void prv_unload(Window *window) {
   window_destroy(s_window);
   s_window = NULL;
   s_body = NULL;
+  free(s_body_text);
+  s_body_text = NULL;
   // Closed some other way (another screen pushed over it and the app left): nothing is sent,
   // and a held transcript lets Quiet Time go back.
   if (s_check == CheckTranscript) home_transcript_dropped();
@@ -291,13 +294,18 @@ static void prv_push(Check check, const char *headline, const char *body) {
   s_check = check;
   snprintf(s_headline_text, sizeof(s_headline_text), "%s", headline ? headline : "");
   prv_stop_count();
+  size_t n = strlen(body ? body : "") + 3;
+  s_body_text = malloc(n);
+  if (!s_body_text) {
+    s_check = CheckNone;
+    vibes_double_pulse();
+    return;
+  }
+  snprintf(s_body_text, n, s_check ? "\"%s\"" : "%s", body ? body : "");
   if (s_check) {
-    snprintf(s_said, sizeof(s_said), "%s", body ? body : "");
     s_left = settings_auto_send();
     if (s_left > 0) s_tick = app_timer_register(1000, prv_count, NULL);
     prv_check_body();
-  } else {
-    snprintf(s_body_text, sizeof(s_body_text), "%s", body ? body : "");
   }
   s_window = window_create();
   window_set_background_color(s_window, theme_bg());

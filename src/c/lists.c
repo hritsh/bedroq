@@ -8,7 +8,7 @@ static Window *s_window;
 static StatusBarLayer *s_status;
 static MenuLayer *s_menu;
 static TextLayer *s_empty;
-static BitmapLayer *s_sprite;
+static Layer *s_sprite;
 static AppTimer *s_refresh;
 static ClockKind s_kind;
 static char s_title[CLOCK_TEXT_LEN];
@@ -113,7 +113,7 @@ static void prv_show_state(void) {
   bool empty = prv_count() == 0;
   layer_set_hidden(menu_layer_get_layer(s_menu), empty);
   layer_set_hidden(text_layer_get_layer(s_empty), !empty);
-  layer_set_hidden(bitmap_layer_get_layer(s_sprite), !empty);
+  layer_set_hidden(s_sprite, !empty);
   window_set_background_color(s_window, empty ? theme_bg() : LIST_BG);
   status_bar_layer_set_colors(s_status, empty ? theme_bg() : LIST_BG, empty ? theme_text() : LIST_FG);
   status_bar_layer_set_separator_mode(s_status, empty ? StatusBarLayerSeparatorModeNone : StatusBarLayerSeparatorModeDotted);
@@ -184,13 +184,9 @@ static void prv_load(Window *window) {
   layer_add_child(root, menu_layer_get_layer(s_menu));
 
   // Empty: a line of text and the sprite standing at the bottom.
-  GBitmap *idle = sprite_frame(SpriteIdle);
-  GSize size = gbitmap_get_bounds(idle).size;
-  int sprite_top = bounds.size.h - size.h + PBL_IF_ROUND_ELSE(-8, 0);
-  s_sprite = bitmap_layer_create(GRect((bounds.size.w - size.w) / 2, sprite_top, size.w, size.h));
-  bitmap_layer_set_compositing_mode(s_sprite, GCompOpSet);
-  bitmap_layer_set_bitmap(s_sprite, idle);
-  layer_add_child(root, bitmap_layer_get_layer(s_sprite));
+  int sprite_top = bounds.size.h - SPRITE_H + PBL_IF_ROUND_ELSE(-8, 0);
+  s_sprite = sprite_layer_create(GPoint((bounds.size.w - SPRITE_W) / 2, sprite_top), SpriteIdle);
+  layer_add_child(root, s_sprite);
 
   snprintf(s_empty_text, sizeof(s_empty_text), "No %s set. Ask " BRAND_NAME " to set one.",
            s_kind == ClockKindTimer ? "timers" : s_kind == ClockKindReminder ? "reminders" : "alarms");
@@ -208,7 +204,8 @@ static void prv_load(Window *window) {
   layer_add_child(root, status_bar_layer_get_layer(s_status));
 
   prv_show_state();
-  s_refresh = app_timer_register(1000, prv_tick, NULL);
+  // Only a countdown changes by itself; prv_appear catches what rang.
+  if (s_kind == ClockKindTimer) s_refresh = app_timer_register(1000, prv_tick, NULL);
 }
 
 static void prv_appear(Window *window) {
@@ -220,7 +217,7 @@ static void prv_unload(Window *window) {
   s_refresh = NULL;
   menu_layer_destroy(s_menu);
   text_layer_destroy(s_empty);
-  bitmap_layer_destroy(s_sprite);
+  layer_destroy(s_sprite);
   status_bar_layer_destroy(s_status);
   s_menu = NULL;
   s_empty = NULL;

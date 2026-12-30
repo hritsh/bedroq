@@ -39,6 +39,9 @@ void clock_remove(int index);
 int clock_remove_kind(ClockKind kind);
 // Removes items of a kind whose label contains `label`; returns how many.
 int clock_remove_labelled(ClockKind kind, const char *label);
+// Removes the one item set for exactly then (and with exactly this label, unless NULL).
+bool clock_remove_exact(ClockKind kind, time_t when, const char *label);
+bool clock_has(ClockKind kind, time_t when, const char *label);
 // If the wakeup belongs to an item, copies it and its whole label out, removes it, and returns true.
 bool clock_take_wakeup(WakeupId id, ClockItem *out, char *text, size_t size);
 // "Timer set for 10 min", "Alarm 6:30 AM", or an error, into buf.

@@ -16,7 +16,7 @@ typedef struct {
   bool mine;
   bool status;  // a failure or the typing dots: replaced by the next line
   bool typing;  // Hermes is thinking: a bubble of three dots lighting up in turn
-  char text[CHAT_LEN];
+  char *text;   // on the heap
 } ChatLine;
 
 static Window *s_window;
@@ -28,10 +28,34 @@ static Layer *s_page;
 static AppTimer *s_wait_timer;
 static ChatLine s_lines[CHAT_MAX];
 static int s_count;
-static int32_t s_request_id = 1000000;  // apart from home's ids
+static int32_t s_request_id;  // see prv_next_id
 static bool s_waiting;
 static AppTimer *s_dots_timer;
 static int s_dots_step;
+
+// Ids start from the clock, apart from home's, so an answer meant for an earlier run of the app
+// can't land in this one's conversation.
+static void prv_next_id(void) {
+  if (!s_request_id) s_request_id = 1000000000 + (time(NULL) % 50000000) * 16;
+  s_request_id++;
+}
+
+static char *prv_copy(const char *text, size_t n) {
+  if (n >= CHAT_LEN) {
+    n = CHAT_LEN - 1;
+    while (n && ((uint8_t)text[n] & 0xC0) == 0x80) n--;  // not in the middle of a letter
+  }
+  char *copy = malloc(n + 1);
+  if (!copy) return NULL;
+  memcpy(copy, text, n);
+  copy[n] = '\0';
+  return copy;
+}
+
+static void prv_clear(void) {
+  for (int i = 0; i < s_count; i++) free(s_lines[i].text);
+  s_count = 0;
+}
 
 static GFont prv_font(bool mine) {
   return fonts_get_system_font(mine ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_24_BOLD);
@@ -167,16 +191,18 @@ static void prv_add(bool mine, bool status, const char *text) {
 }
 
 static void prv_add_line(bool mine, bool status, bool typing, const char *text) {
-  if (s_count && s_lines[s_count - 1].status) s_count--;  // the answer replaces "Thinking..."
-  if (s_count == CHAT_MAX) {
+  if (s_count && s_lines[s_count - 1].status) free(s_lines[--s_count].text);  // the answer replaces "Thinking..."
+  if (!text || (!text[0] && !typing)) text = typing ? "" : " ";
+  char *copy = prv_copy(text, strlen(text));
+  // Short of memory: the oldest lines go first.
+  while (s_count && (s_count == CHAT_MAX || !copy)) {
+    free(s_lines[0].text);
     memmove(&s_lines[0], &s_lines[1], sizeof(ChatLine) * (CHAT_MAX - 1));
     s_count--;
+    if (!copy) copy = prv_copy(text, strlen(text));
   }
-  ChatLine *line = &s_lines[s_count++];
-  line->mine = mine;
-  line->status = status;
-  line->typing = typing;
-  snprintf(line->text, sizeof(line->text), "%s", typing ? (text ? text : "") : (text && text[0] ? text : " "));
+  if (!copy) return;
+  s_lines[s_count++] = (ChatLine){ .mine = mine, .status = status, .typing = typing, .text = copy };
   prv_relayout();
 }
 
@@ -189,7 +215,7 @@ static void prv_gave_up(void *ctx) {
   s_wait_timer = NULL;
   if (!s_waiting) return;
   s_waiting = false;
-  s_request_id++;
+  prv_next_id();
   prv_add(false, true, "No answer from the phone. It may be in Discord #watch.");
   vibes_double_pulse();
 }
@@ -198,7 +224,7 @@ static void prv_gave_up(void *ctx) {
 // again every SEND_RETRY_MS until it goes or SEND_TRIES run out.
 #define SEND_RETRY_MS 250
 #define SEND_TRIES 24
-static char s_pending[CHAT_LEN];
+static char *s_pending;
 static int s_send_tries;
 static AppTimer *s_send_timer;
 
@@ -206,7 +232,11 @@ static void prv_try_send(void *ctx) {
   s_send_timer = NULL;
   // Only a busy link (nothing went out) is tried again; anything else may have reached the
   // phone, so it waits for the answer (the phone drops a repeat of the same follow-up).
-  if (comm_send_followup(s_pending, s_request_id) != 1) return;
+  if (comm_send_followup(s_pending, s_request_id) != 1) {
+    free(s_pending);
+    s_pending = NULL;
+    return;
+  }
   if (++s_send_tries < SEND_TRIES) {
     s_send_timer = app_timer_register(SEND_RETRY_MS, prv_try_send, NULL);
     return;
@@ -219,9 +249,11 @@ static void prv_try_send(void *ctx) {
 
 void chat_send_followup(const char *text) {
   if (!text || !text[0]) return;
-  s_request_id++;
+  prv_next_id();
   prv_add(true, false, text);
-  snprintf(s_pending, sizeof(s_pending), "%s", text);
+  free(s_pending);
+  s_pending = prv_copy(text, strlen(text));
+  if (!s_pending) return;
   s_send_tries = 0;
   if (s_send_timer) app_timer_cancel(s_send_timer);
   s_send_timer = app_timer_register(SEND_RETRY_MS, prv_try_send, NULL);
@@ -325,8 +357,8 @@ static void prv_push_window(void) {
 // Chats: open a past conversation. Its title shows while the phone fetches the history.
 void chat_window_open_thread(int index, const char *title) {
   prv_cancel_wait();
-  s_count = 0;
-  s_request_id++;
+  prv_clear();
+  prv_next_id();
   prv_add(true, false, title);
   s_waiting = true;
   s_dots_step = 0;
@@ -347,18 +379,16 @@ void chat_handle_history(int32_t request_id, const char *text) {
   if (request_id != s_request_id) return;
   s_waiting = false;
   prv_cancel_wait();
-  s_count = 0;
+  prv_clear();
   const char *p = text ? text : "";
-  static char buf[CHAT_LEN];
   while (*p) {
     const char *end = strchr(p, '\x1f');
     if (!end) end = p + strlen(p);
     int n = end - p - 1;
     if (n > 0) {
-      if (n >= CHAT_LEN) n = CHAT_LEN - 1;
-      memcpy(buf, p + 1, n);
-      buf[n] = 0;
-      prv_add(*p == '>', false, buf);
+      char *line = prv_copy(p + 1, n);
+      if (line) prv_add(*p == '>', false, line);
+      free(line);
     }
     p = *end ? end + 1 : end;
   }
@@ -368,8 +398,13 @@ void chat_handle_history(int32_t request_id, const char *text) {
 
 void chat_window_open(const char *question, const char *answer) {
   prv_cancel_wait();
+  if (s_send_timer) app_timer_cancel(s_send_timer);
+  s_send_timer = NULL;
+  if (s_dots_timer) app_timer_cancel(s_dots_timer);
+  s_dots_timer = NULL;
+  prv_next_id();  // answers still on their way were for the conversation before this one
   s_waiting = false;
-  s_count = 0;
+  prv_clear();
   if (question && question[0]) prv_add(true, false, question);
   prv_add(false, false, answer);
   if (s_window) {
@@ -387,7 +422,10 @@ void chat_handle_progress(int32_t request_id, const char *text) {
   if (request_id != s_request_id || !s_waiting || !s_count) return;
   ChatLine *last = &s_lines[s_count - 1];
   if (!last->typing) return;
-  snprintf(last->text, sizeof(last->text), "%s", text ? text : "");
+  char *copy = prv_copy(text ? text : "", text ? strlen(text) : 0);
+  if (!copy) return;
+  free(last->text);
+  last->text = copy;
   prv_cancel_wait();
   s_wait_timer = app_timer_register(WAIT_MS, prv_gave_up, NULL);
   prv_relayout();
@@ -399,6 +437,8 @@ void chat_handle_answer(int32_t request_id, int ok, const char *text) {
   if (request_id != s_request_id) return;
   if (s_send_timer) app_timer_cancel(s_send_timer);
   s_send_timer = NULL;
+  free(s_pending);
+  s_pending = NULL;
   s_waiting = false;
   prv_cancel_wait();
   prv_add(false, !ok, text);

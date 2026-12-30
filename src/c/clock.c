@@ -31,7 +31,7 @@ typedef struct {
   char text[CLOCK_TEXT_LEN];
 } ClockText;
 
-static ClockText s_texts[CLOCK_TEXT_SLOTS];
+static ClockText *s_texts[CLOCK_TEXT_SLOTS];  // NULL: a free slot
 
 typedef struct {
   int32_t when;
@@ -91,36 +91,40 @@ static void prv_sort(void) {
 // ------------------------------------------------------------ long labels
 
 static bool prv_text_matches(const ClockText *t, const ClockItem *item) {
-  return t->when && t->when == item->when && strncmp(t->text, item->label, CLOCK_LABEL_LEN - 1) == 0;
+  return t && t->when == item->when && strncmp(t->text, item->label, CLOCK_LABEL_LEN - 1) == 0;
 }
 
 static ClockText *prv_text_find(const ClockItem *item) {
   for (int i = 0; i < CLOCK_TEXT_SLOTS; i++) {
-    if (prv_text_matches(&s_texts[i], item)) return &s_texts[i];
+    if (prv_text_matches(s_texts[i], item)) return s_texts[i];
   }
   return NULL;
 }
 
-static void prv_text_write(int slot) {
-  if (s_texts[slot].when) persist_write_data(PERSIST_KEY_TEXT_BASE + slot, &s_texts[slot], sizeof(ClockText));
-  else persist_delete(PERSIST_KEY_TEXT_BASE + slot);
+static void prv_text_free(int slot) {
+  free(s_texts[slot]);
+  s_texts[slot] = NULL;
+  persist_delete(PERSIST_KEY_TEXT_BASE + slot);
 }
 
 static void prv_text_drop(const ClockItem *item) {
-  ClockText *t = prv_text_find(item);
-  if (!t) return;
-  memset(t, 0, sizeof(*t));
-  prv_text_write(t - s_texts);
+  for (int i = 0; i < CLOCK_TEXT_SLOTS; i++) {
+    if (!prv_text_matches(s_texts[i], item)) continue;
+    prv_text_free(i);
+    return;
+  }
 }
 
 // With every slot taken, the item keeps only its short label.
 static void prv_text_put(const ClockItem *item, const char *text) {
   for (int i = 0; i < CLOCK_TEXT_SLOTS; i++) {
-    if (s_texts[i].when) continue;
-    s_texts[i].when = item->when;
-    strncpy(s_texts[i].text, text, CLOCK_TEXT_LEN - 1);
-    s_texts[i].text[CLOCK_TEXT_LEN - 1] = '\0';
-    prv_text_write(i);
+    if (s_texts[i]) continue;
+    ClockText *t = calloc(1, sizeof(ClockText));
+    if (!t) return;
+    t->when = item->when;
+    strncpy(t->text, text, CLOCK_TEXT_LEN - 1);
+    s_texts[i] = t;
+    persist_write_data(PERSIST_KEY_TEXT_BASE + i, t, sizeof(ClockText));
     return;
   }
 }
@@ -134,15 +138,14 @@ static bool prv_has_text(const ClockText *t) {
 
 // Reads the long labels and forgets any whose item is gone.
 static void prv_text_load(void) {
-  memset(s_texts, 0, sizeof(s_texts));
   for (int i = 0; i < CLOCK_TEXT_SLOTS; i++) {
     if (!persist_exists(PERSIST_KEY_TEXT_BASE + i)) continue;
-    persist_read_data(PERSIST_KEY_TEXT_BASE + i, &s_texts[i], sizeof(ClockText));
-    s_texts[i].text[CLOCK_TEXT_LEN - 1] = '\0';
-    if (!prv_has_text(&s_texts[i])) {
-      memset(&s_texts[i], 0, sizeof(ClockText));
-      persist_delete(PERSIST_KEY_TEXT_BASE + i);
-    }
+    ClockText *t = calloc(1, sizeof(ClockText));
+    if (!t) return;
+    persist_read_data(PERSIST_KEY_TEXT_BASE + i, t, sizeof(ClockText));
+    t->text[CLOCK_TEXT_LEN - 1] = '\0';
+    s_texts[i] = t;
+    if (!prv_has_text(t)) prv_text_free(i);
   }
 }
 
@@ -324,6 +327,25 @@ int clock_remove_labelled(ClockKind kind, const char *label) {
   }
   if (removed) prv_save();
   return removed;
+}
+
+static int prv_find_exact(ClockKind kind, time_t when, const char *label) {
+  for (int i = 0; i < s_count; i++) {
+    if (s_items[i].kind != kind || s_items[i].when != (int32_t)when) continue;
+    if (!label || strncmp(clock_text(&s_items[i]), label, CLOCK_LABEL_LEN - 1) == 0) return i;
+  }
+  return -1;
+}
+
+bool clock_has(ClockKind kind, time_t when, const char *label) {
+  return prv_find_exact(kind, when, label) >= 0;
+}
+
+bool clock_remove_exact(ClockKind kind, time_t when, const char *label) {
+  int i = prv_find_exact(kind, when, label);
+  if (i < 0) return false;
+  clock_remove(i);
+  return true;
 }
 
 int clock_remove_kind(ClockKind kind) {

@@ -13,7 +13,7 @@ typedef struct {
   char text[NOTES_TEXT_LEN];
 } Note;
 
-static Note s_notes[NOTES_MAX];
+static Note *s_notes;  // read from storage while the list is open or changing
 static int s_count;
 
 static Window *s_window;
@@ -22,6 +22,8 @@ static MenuLayer *s_menu;
 static TextLayer *s_empty;
 static int s_delete_index = -1;
 
+static void prv_show_state(void);
+
 static void prv_save(void) {
   for (int i = 0; i < NOTES_MAX; i++) {
     if (i < s_count) persist_write_data(PERSIST_KEY_NOTES_BASE + i, &s_notes[i], sizeof(Note));
@@ -29,13 +31,25 @@ static void prv_save(void) {
   }
 }
 
+static bool prv_read(void) {
+  if (s_notes) return true;
+  s_notes = calloc(NOTES_MAX, sizeof(Note));
+  if (!s_notes) return false;
+  for (int i = 0; i < s_count; i++) {
+    persist_read_data(PERSIST_KEY_NOTES_BASE + i, &s_notes[i], sizeof(Note));
+    s_notes[i].text[NOTES_TEXT_LEN - 1] = '\0';
+  }
+  return true;
+}
+
+static void prv_forget(void) {
+  free(s_notes);
+  s_notes = NULL;
+}
+
 void notes_init(void) {
   s_count = 0;
-  for (int i = 0; i < NOTES_MAX && persist_exists(PERSIST_KEY_NOTES_BASE + i); i++) {
-    if (persist_read_data(PERSIST_KEY_NOTES_BASE + i, &s_notes[i], sizeof(Note)) != (int)sizeof(Note)) break;
-    s_notes[i].text[NOTES_TEXT_LEN - 1] = '\0';
-    s_count++;
-  }
+  while (s_count < NOTES_MAX && persist_get_size(PERSIST_KEY_NOTES_BASE + s_count) == (int)sizeof(Note)) s_count++;
 }
 
 int notes_count(void) {
@@ -43,7 +57,7 @@ int notes_count(void) {
 }
 
 void notes_add(const char *text) {
-  if (!text || !text[0]) return;
+  if (!text || !text[0] || !prv_read()) return;
   if (s_count == NOTES_MAX) s_count--;
   memmove(&s_notes[1], &s_notes[0], sizeof(Note) * s_count);
   memset(&s_notes[0], 0, sizeof(Note));
@@ -51,7 +65,8 @@ void notes_add(const char *text) {
   strncpy(s_notes[0].text, text, NOTES_TEXT_LEN - 1);
   s_count++;
   prv_save();
-  if (s_menu) menu_layer_reload_data(s_menu);
+  if (s_window) prv_show_state();
+  else prv_forget();
 }
 
 static void prv_remove(int index) {
@@ -176,10 +191,11 @@ static void prv_unload(Window *window) {
   s_status = NULL;
   window_destroy(s_window);
   s_window = NULL;
+  prv_forget();
 }
 
 void notes_list_push(void) {
-  if (s_window) return;
+  if (s_window || !prv_read()) return;
   s_window = window_create();
   window_set_window_handlers(s_window, (WindowHandlers){
     .load = prv_load,

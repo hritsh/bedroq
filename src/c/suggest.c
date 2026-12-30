@@ -19,12 +19,10 @@ static TextLayer *s_head;
 static TextLayer *s_top;
 static TextLayer *s_label;
 static TextLayer *s_bottom;
-static char s_head_text[HEAD_LEN];
-static char s_top_text[LINE_LEN];
-static char s_bottom_text[LINE_LEN];
-static char s_label_text[LABEL_LEN];
-static char s_alarm_words[WORDS_LEN];
-static char s_reminder_words[WORDS_LEN];
+// The words, held only while the screen is up.
+static struct {
+  char head[HEAD_LEN], top[LINE_LEN], bottom[LINE_LEN], label[LABEL_LEN], alarm[WORDS_LEN], reminder[WORDS_LEN];
+} *s_words;
 
 // Copies line `index` of `text` (lines split by \n) into out.
 static void prv_line(const char *text, int index, char *out, size_t size) {
@@ -51,11 +49,11 @@ static void prv_pick(const char *words) {
 }
 
 static void prv_up(ClickRecognizerRef rec, void *ctx) {
-  if (s_alarm_words[0]) prv_pick(s_alarm_words);
+  if (s_words->alarm[0]) prv_pick(s_words->alarm);
 }
 
 static void prv_down(ClickRecognizerRef rec, void *ctx) {
-  if (s_reminder_words[0]) prv_pick(s_reminder_words);
+  if (s_words->reminder[0]) prv_pick(s_words->reminder);
 }
 
 static void prv_select(ClickRecognizerRef rec, void *ctx) {
@@ -101,16 +99,16 @@ static void prv_load(Window *window) {
 
   // The headline up top, each choice beside its button, and the words between them.
   int top_y = PBL_IF_ROUND_ELSE(20, 2);
-  s_head = prv_text(root, GRect(left, top_y, width, head_h), s_head_text, head_font, theme_accent(), align);
+  s_head = prv_text(root, GRect(left, top_y, width, head_h), s_words->head, head_font, theme_accent(), align);
   int up_y = h / 4 + PBL_IF_ROUND_ELSE(4, 2);
   if (up_y < top_y + head_h) up_y = top_y + head_h;
-  s_top = prv_text(root, GRect(left, up_y, width, choice_h), s_top_text, choice_font, theme_text(), choice_align);
+  s_top = prv_text(root, GRect(left, up_y, width, choice_h), s_words->top, choice_font, theme_text(), choice_align);
   int down_y = h * 3 / 4 - choice_h / 2 - PBL_IF_ROUND_ELSE(8, 0);
-  s_bottom = prv_text(root, GRect(left, down_y, width, choice_h), s_bottom_text, choice_font, theme_text(), choice_align);
+  s_bottom = prv_text(root, GRect(left, down_y, width, choice_h), s_words->bottom, choice_font, theme_text(), choice_align);
   int label_y = up_y + choice_h + 2;
   int label_h = down_y - label_y - 2;
   if (label_h < 0) label_h = 0;
-  s_label = prv_text(root, GRect(left, label_y, width, label_h), s_label_text, label_font, theme_text(), align);
+  s_label = prv_text(root, GRect(left, label_y, width, label_h), s_words->label, label_font, theme_text(), align);
   text_layer_set_overflow_mode(s_label, GTextOverflowModeTrailingEllipsis);
 
   s_icon_alarm = gbitmap_create_with_resource(RESOURCE_ID_ACTION_ALARM);
@@ -118,9 +116,9 @@ static void prv_load(Window *window) {
   s_icon_reminder = gbitmap_create_with_resource(RESOURCE_ID_ACTION_REMINDER);
   s_bar = action_bar_layer_create();
   action_bar_layer_set_background_color(s_bar, GColorBlack);
-  if (s_alarm_words[0]) action_bar_layer_set_icon(s_bar, BUTTON_ID_UP, s_icon_alarm);
+  if (s_words->alarm[0]) action_bar_layer_set_icon(s_bar, BUTTON_ID_UP, s_icon_alarm);
   action_bar_layer_set_icon(s_bar, BUTTON_ID_SELECT, s_icon_talk);
-  if (s_reminder_words[0]) action_bar_layer_set_icon(s_bar, BUTTON_ID_DOWN, s_icon_reminder);
+  if (s_words->reminder[0]) action_bar_layer_set_icon(s_bar, BUTTON_ID_DOWN, s_icon_reminder);
   action_bar_layer_set_click_config_provider(s_bar, prv_click_config);
   action_bar_layer_add_to_window(s_bar, window);
 }
@@ -136,18 +134,22 @@ static void prv_unload(Window *window) {
   text_layer_destroy(s_bottom);
   window_destroy(s_window);
   s_window = NULL;
+  free(s_words);
+  s_words = NULL;
 }
 
 // choices: four lines, the alarm's words, the reminder's words, then what each button shows.
 // An empty line leaves that button off.
 void suggest_window_push(const char *headline, const char *label, const char *choices) {
   if (s_window) window_stack_remove(s_window, false);
-  snprintf(s_head_text, sizeof(s_head_text), "%s", headline && headline[0] ? headline : "Did you mean...");
-  snprintf(s_label_text, sizeof(s_label_text), "%s", label ? label : "");
-  prv_line(choices, 0, s_alarm_words, sizeof(s_alarm_words));
-  prv_line(choices, 1, s_reminder_words, sizeof(s_reminder_words));
-  prv_line(choices, 2, s_top_text, sizeof(s_top_text));
-  prv_line(choices, 3, s_bottom_text, sizeof(s_bottom_text));
+  if (!s_words) s_words = malloc(sizeof(*s_words));
+  if (!s_words) return;
+  snprintf(s_words->head, sizeof(s_words->head), "%s", headline && headline[0] ? headline : "Did you mean...");
+  snprintf(s_words->label, sizeof(s_words->label), "%s", label ? label : "");
+  prv_line(choices, 0, s_words->alarm, sizeof(s_words->alarm));
+  prv_line(choices, 1, s_words->reminder, sizeof(s_words->reminder));
+  prv_line(choices, 2, s_words->top, sizeof(s_words->top));
+  prv_line(choices, 3, s_words->bottom, sizeof(s_words->bottom));
   s_window = window_create();
   window_set_background_color(s_window, theme_bg());
   window_set_window_handlers(s_window, (WindowHandlers) {

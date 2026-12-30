@@ -44,7 +44,19 @@ int comm_send_followup(const char *text, int32_t request_id);
 // Asks the phone to turn Quiet Time on (true) or put it back (false).
 bool comm_listen(bool listening);
 
+// Small messages that wait their turn for the link and are sent again if they don't arrive.
+void comm_undo(int32_t request_id);
+void comm_tasks(const char *view);
+void comm_task_do(const char *text);
+// Done on a ringing reminder; kept over a restart until the phone has it.
+void comm_ring_done(int32_t when, const char *text);
+
 // Home screen (home.c).
+// A confirmation or a task list from the phone, for a request or late for an older one.
+void home_handle_card(int32_t request_id, const char *fields, const char *trouble);
+void home_handle_tasks(int32_t request_id, const char *text);
+// "today<tab>late<tab>inbox" for the line under the time.
+void home_set_stats(const char *text);
 void home_window_push(bool start_talking);
 // ok: 0 failed, 1 done, 2 still working, 3 asks first (a message shown with "Select sends"),
 // 4 "Did you mean..." (reply holds the choices, see suggest.c).
@@ -133,16 +145,44 @@ void suggest_window_push(const char *headline, const char *label, const char *ch
 // text: the item's whole label (a reminder's words).
 void ring_window_push(const ClockItem *item, const char *text);
 
-// The sprite's frames (sprite.c). The art is in resources/images/sprite_*.png.
+// The sprite (sprite.c). The art is made by tools/mascot.py into resources/images/sprite_*.png.
 typedef enum {
   SpriteIdle = 0,
+  SpriteBlink,
   SpriteTalk,
   SpriteWave,
   SpriteListen,
   SpriteThinkA,  // hand on chin, eyes up-right
   SpriteThinkB,  // eyes up-left
+  SpriteCheer,
+  SpriteSad,
   SpriteFrameCount,
 } SpriteFrame;
-GBitmap *sprite_frame(SpriteFrame frame);
+#if PBL_DISPLAY_WIDTH >= 200
+#define SPRITE_PX 4
+#else
+#define SPRITE_PX 3
+#define SMALL_RAM
+#endif
+#define SPRITE_W (24 * SPRITE_PX)
+#define SPRITE_H (30 * SPRITE_PX)
+Layer *sprite_layer_create(GPoint at, SpriteFrame frame);
+void sprite_layer_set(Layer *layer, SpriteFrame frame);
 void sprite_release(void);
 
+// Animations (anim.c): a step called with 0 to 1000. It may come after its window has gone.
+typedef void (*AnimStep)(int t);
+void anim_start(uint32_t ms, uint32_t delay, AnimStep step);
+int ease_back(int t);
+int ease_out(int t);
+
+// The confirmation card (card.c). `fields` comes from the phone, see capture.js: six lines, state,
+// kind, headline, title, when, where. trouble replaces the last one. quick: leave the app after it.
+void card_show(int32_t request_id, const char *fields, const char *trouble, bool quick);
+bool card_showing(int32_t request_id);
+void card_say(bool ok, const char *kind, const char *headline, const char *title, const char *where, bool quick);
+void card_clock(ClockKind kind, time_t when, const char *label, bool quick);
+
+// The task list (tasks.c).
+void tasks_window_push(void);
+void tasks_set(const char *text, bool open);

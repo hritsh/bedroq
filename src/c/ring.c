@@ -1,6 +1,7 @@
 // A timer, alarm or reminder going off.
 //   Timer: Up repeats it, Select silences it and keeps counting up, Down dismisses.
-//   Alarm or reminder: Up snoozes, Select silences it and keeps counting up, Down dismisses.
+//   Alarm: Up snoozes, Select silences it and keeps counting up, Down dismisses.
+//   Reminder: Up snoozes, Select ticks it off the task list too, Down dismisses.
 // Back dismisses too. The screen stays up, counting, until it is dismissed.
 #include "app.h"
 
@@ -10,7 +11,7 @@
 
 static Window *s_window;
 static ActionBarLayer *s_bar;
-static BitmapLayer *s_sprite;
+static Layer *s_sprite;
 static TextLayer *s_title;
 static TextLayer *s_count;
 static AppTimer *s_pulse;
@@ -55,7 +56,7 @@ static void prv_pulse(void *ctx) {
   }
   light_enable_interaction();
   if (s_sprite) {
-    bitmap_layer_set_bitmap(s_sprite, sprite_frame(s_pulses % 2 ? SpriteWave : SpriteTalk));
+    sprite_layer_set(s_sprite, s_pulses % 2 ? SpriteWave : SpriteTalk);
   }
   s_pulse = app_timer_register(PULSE_MS, prv_pulse, NULL);
 }
@@ -71,7 +72,10 @@ static void prv_close(void) {
   if (s_window) window_stack_remove(s_window, true);
 }
 
+static AppTimer *s_closing;
+
 static void prv_close_later(void *ctx) {
+  s_closing = NULL;
   prv_close();
 }
 
@@ -79,15 +83,34 @@ static void prv_dismiss(ClickRecognizerRef rec, void *ctx) {
   prv_close();
 }
 
+// Over in a moment: says so, and gives the phone time to hear about it.
+static void prv_wind_up(const char *text, SpriteFrame frame) {
+  s_silenced = true;
+  prv_stop();
+  snprintf(s_count_text, sizeof(s_count_text), "%s", text);
+  tick_timer_service_unsubscribe();
+  if (s_count) layer_mark_dirty(text_layer_get_layer(s_count));
+  sprite_layer_set(s_sprite, frame);
+  vibes_short_pulse();
+  if (!s_closing) s_closing = app_timer_register(2000, prv_close_later, NULL);
+}
+
 static void prv_silence(ClickRecognizerRef rec, void *ctx) {
+  if (s_closing) return;
+  if (s_item.kind == ClockKindReminder) {
+    comm_ring_done(s_item.when, s_text);
+    prv_wind_up("Done!", SpriteCheer);
+    return;
+  }
   if (s_silenced) return;
   s_silenced = true;
   prv_stop();
-  if (s_sprite) bitmap_layer_set_bitmap(s_sprite, sprite_frame(SpriteIdle));
+  sprite_layer_set(s_sprite, SpriteIdle);
 }
 
 // Alarm or reminder: ring again in five minutes. Timer: start the same timer over.
 static void prv_again(ClickRecognizerRef rec, void *ctx) {
+  if (s_closing) return;
   bool timer = s_item.kind == ClockKindTimer;
   int32_t length = timer ? s_item.duration : SNOOZE_MIN * 60;
   if (length <= 0) {
@@ -98,13 +121,7 @@ static void prv_again(ClickRecognizerRef rec, void *ctx) {
   prv_stop();
   StatusCode result = clock_add(time(NULL) + length, (ClockKind)s_item.kind, s_text, s_item.duration);
   if (result == S_SUCCESS) {
-    vibes_short_pulse();
-    s_silenced = true;
-    snprintf(s_count_text, sizeof(s_count_text), "%s", timer ? "Restarted" : "Snoozed");
-    tick_timer_service_unsubscribe();
-    if (s_count) layer_mark_dirty(text_layer_get_layer(s_count));
-    // A moment on screen also gives the phone time to get the new pin.
-    app_timer_register(1500, prv_close_later, NULL);
+    prv_wind_up(timer ? "Restarted" : "Snoozed", SpriteWave);
   } else {
     // Most likely something else rings within a minute of it.
     vibes_double_pulse();
@@ -122,7 +139,7 @@ static TextLayer *prv_text(Layer *root, GRect frame, const char *font, const cha
   text_layer_set_font(layer, fonts_get_system_font(font));
   text_layer_set_text_alignment(layer, GTextAlignmentCenter);
   text_layer_set_background_color(layer, GColorClear);
-  text_layer_set_text_color(layer, THEME_FG);
+  text_layer_set_text_color(layer, PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack));
   text_layer_set_overflow_mode(layer, GTextOverflowModeTrailingEllipsis);
   text_layer_set_text(layer, text);
   layer_add_child(root, text_layer_get_layer(layer));
@@ -136,7 +153,7 @@ static void prv_load(Window *window) {
 
   bool timer = s_item.kind == ClockKindTimer;
   s_icon_up = gbitmap_create_with_resource(timer ? RESOURCE_ID_ICON_REPEAT : RESOURCE_ID_ICON_SNOOZE);
-  s_icon_select = gbitmap_create_with_resource(RESOURCE_ID_ICON_SILENCE);
+  s_icon_select = gbitmap_create_with_resource(s_item.kind == ClockKindReminder ? RESOURCE_ID_ICON_DONE : RESOURCE_ID_ICON_SILENCE);
   s_icon_down = gbitmap_create_with_resource(RESOURCE_ID_ICON_DISMISS);
   s_bar = action_bar_layer_create();
   action_bar_layer_set_background_color(s_bar, GColorBlack);
@@ -149,18 +166,15 @@ static void prv_load(Window *window) {
   // The column left of the action bar; on round screens, nudged in from the curve.
   int left = PBL_IF_ROUND_ELSE(12, 0);
   int width = bounds.size.w - ACTION_BAR_WIDTH - left;
-  GBitmap *frame = sprite_frame(SpriteWave);
-  GSize size = gbitmap_get_bounds(frame).size;
   int top = PBL_IF_ROUND_ELSE(12, 2);
-  s_sprite = bitmap_layer_create(GRect(left + (width - size.w) / 2, top, size.w, size.h));
-  bitmap_layer_set_compositing_mode(s_sprite, GCompOpSet);
-  bitmap_layer_set_bitmap(s_sprite, frame);
-  layer_add_child(root, bitmap_layer_get_layer(s_sprite));
+  s_sprite = sprite_layer_create(GPoint(left + (width - SPRITE_W) / 2, top), SpriteWave);
+  layer_add_child(root, s_sprite);
 
-  int y = top + size.h;
+  int y = top + SPRITE_H;
   // A reminder's words get two lines.
-  int title_h = s_item.kind == ClockKindReminder ? 40 : 22;
-  s_title = prv_text(root, GRect(left + 2, y - 2, width - 4, title_h), FONT_KEY_GOTHIC_18_BOLD, s_title_text);
+  bool wide = PBL_DISPLAY_WIDTH >= 200;
+  int title_h = s_item.kind == ClockKindReminder ? (wide ? 52 : 40) : wide ? 28 : 22;
+  s_title = prv_text(root, GRect(left + 2, y - 2, width - 4, title_h), wide ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD, s_title_text);
   s_count = prv_text(root, GRect(left + 2, y + title_h - 6, width - 4, 30), FONT_KEY_GOTHIC_24_BOLD, s_count_text);
 
   prv_update_count();
@@ -172,10 +186,12 @@ static void prv_load(Window *window) {
 
 static void prv_unload(Window *window) {
   prv_stop();
+  if (s_closing) app_timer_cancel(s_closing);
+  s_closing = NULL;
   tick_timer_service_unsubscribe();
   text_layer_destroy(s_count);
   text_layer_destroy(s_title);
-  bitmap_layer_destroy(s_sprite);
+  layer_destroy(s_sprite);
   action_bar_layer_destroy(s_bar);
   gbitmap_destroy(s_icon_up);
   gbitmap_destroy(s_icon_select);
