@@ -75,7 +75,7 @@ GColor theme_clock(void) {
 #if defined(PBL_COLOR)
   // The same colour as the background would hide the time.
   if (s_clock && s_clock != theme_bg().argb) return (GColor){ .argb = s_clock };
-  // Bedroq: with no colours picked, the clock is the accent (black on the red background).
+  // Bedroq: with no colours picked, the clock is the accent (white on the red background).
   if (!s_clock && !s_bg) return THEME_ACCENT;
 #endif
   return theme_text();

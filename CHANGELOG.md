@@ -2,6 +2,10 @@
 
 Newest first, 150 lines at most; older entries move to `docs/archive/`.
 
+## 2026-12-31 · Easier to read (0.9.1)
+The main screen is white on deep red instead of black on bright red. Replies, Chats and empty lists follow.
+- **Checked:** the main screen in the Time 2 and Round 2 emulators.
+
 ## 2026-12-30 · Cards, tasks and a new look (0.9.0)
 Say it and see exactly what was saved, for when, and where it went.
 - **Reminders and notes:** go straight into bedroq on the Mac. Notes also go to Notes. Days and times are read on the phone, so the card is instant.

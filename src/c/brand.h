@@ -5,10 +5,10 @@
 
 #define BRAND_NAME "Bedroq"
 
-// Home, reply and ringing screens.
-#define THEME_BG PBL_IF_COLOR_ELSE(GColorRed, GColorWhite)
-#define THEME_FG GColorBlack
-#define THEME_ACCENT PBL_IF_COLOR_ELSE(GColorBlack, GColorBlack)
+// Home, reply and ringing screens: white on deep red. Black on red is hard to read.
+#define THEME_BG PBL_IF_COLOR_ELSE(GColorDarkCandyAppleRed, GColorWhite)
+#define THEME_FG PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack)
+#define THEME_ACCENT PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack)
 // Lists are dark too, with red on the selected row.
 #define LIST_BG GColorBlack
 #define LIST_FG GColorWhite

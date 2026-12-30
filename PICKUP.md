@@ -1,6 +1,6 @@
 # Pick up here (2026-12-31)
 
-**State:** 0.9.0 is installed on the watch and starts cleanly. The bridge on the Air matches it. Not tried by hand on the watch yet.
+**State:** 0.9.1 is installed on the watch and starts cleanly. The bridge on the Air matches it. Not tried by hand on the watch yet.
 
 **Next:** on the watch: one reminder with a time, one note, one question with a follow-up, tick a task. Fix what turns up.
 
