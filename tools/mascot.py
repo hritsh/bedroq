@@ -7,7 +7,7 @@ docs/mascot-preview.png. Run from the repo root:  uv run --with pillow tools/mas
 Colours are Pebble's 64-colour palette (each channel 0, 85, 170 or 255), so nothing shifts on the watch.
 """
 import os
-from PIL import Image
+from PIL import Image, ImageDraw
 
 PAL = {
     ".": None,               # transparent
@@ -302,6 +302,40 @@ def inverted(path):
     return img
 
 
+def line_icons(out):
+    """Plain white line icons for the lists, and the tick on a ringing reminder."""
+    def icon(name, size, draw, bw=True):
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        draw(ImageDraw.Draw(img))
+        img.save(f"{out}/{name}.png")
+        if bw:
+            img.save(f"{out}/{name}~bw.png")
+    white = (255, 255, 255, 255)
+
+    def tasks(d):
+        for y in (4, 14):
+            d.rectangle((3, y, 9, y + 6), outline=white)
+            d.line((13, y + 3, 21, y + 3), fill=white)
+        d.line((4, 7, 6, 9, 11, 3), fill=white, width=2)
+
+    def brain(d):  # Reasoning: a bulb
+        d.ellipse((6, 3, 18, 15), outline=white)
+        d.line((9, 15, 9, 18, 15, 18, 15, 15), fill=white)
+        d.line((10, 21, 14, 21), fill=white)
+        d.line((10, 9, 12, 11, 14, 9), fill=white)
+
+    def confirm(d):  # Confirm voice: a speech bubble with a tick
+        d.rounded_rectangle((3, 4, 21, 16), 3, outline=white)
+        d.line((7, 17, 7, 21, 11, 17), fill=white)
+        d.line((8, 10, 11, 13, 16, 7), fill=white, width=2)
+
+    icon("menu_tasks", 25, tasks)
+    icon("menu_reasoning", 25, brain)
+    icon("menu_confirm", 25, confirm)
+    size = Image.open(f"{out}/icon_dismiss.png").size[0]
+    icon("icon_done", size, lambda d: d.line((size // 6, size // 2, size * 5 // 12, size * 3 // 4, size * 5 // 6, size // 4), fill=white, width=3), bw=False)
+
+
 def main():
     out = "resources/images"
     for name, rows in FRAMES.items():
@@ -338,6 +372,7 @@ def main():
     voice = render(VOICE_ICON, 1, (25, 25))
     voice.save(f"{out}/menu_voice.png")
     voice.save(f"{out}/menu_voice~bw.png")
+    line_icons(out)
     # Preview on the watch's red, at the big size.
     os.makedirs("docs", exist_ok=True)
     sheet = Image.new("RGBA", (len(FRAMES) * 121 + 70, 142), (255, 0, 0, 255))

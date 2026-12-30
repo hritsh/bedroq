@@ -27,11 +27,7 @@
     "projectType": "native",
     "enableMultiJS": true,
     "targetPlatforms": [
-      "basalt",
-      "chalk",
-      "diorite",
       "emery",
-      "flint",
       "gabbro"
     ],
     "watchapp": {
@@ -165,6 +161,48 @@
           "type": "bitmap",
           "name": "SPRITE_THINK_B_BIG",
           "file": "images/sprite_think_b_big.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_BLINK",
+          "file": "images/sprite_blink.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_BLINK_BIG",
+          "file": "images/sprite_blink_big.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_CHEER",
+          "file": "images/sprite_cheer.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_CHEER_BIG",
+          "file": "images/sprite_cheer_big.png",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_SAD",
+          "file": "images/sprite_sad.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "SPRITE_SAD_BIG",
+          "file": "images/sprite_sad_big.png",
           "targetPlatforms": [
             "emery",
             "gabbro"
@@ -307,6 +345,26 @@
           "type": "bitmap",
           "name": "MENU_VOICE",
           "file": "images/menu_voice.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "MENU_TASKS",
+          "file": "images/menu_tasks.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "MENU_REASONING",
+          "file": "images/menu_reasoning.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "MENU_CONFIRM",
+          "file": "images/menu_confirm.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "ICON_DONE",
+          "file": "images/icon_done.png"
         },
         {
           "type": "bitmap",
