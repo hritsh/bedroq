@@ -1,5 +1,7 @@
 # Bedroq + Hermes + T3 Code — Full Architecture & Handoff
 
+> Since 0.9.0 reminders, notes and tasks skip this flow: the phone reads them and posts to the bridge's `/capture`. See `AGENTS.md`.
+
 This document captures the full end-to-end setup for **Bedroq** (Pebble Flip voice assistant) connected to **Hermes** and **T3 Code** on Hritish's MacBook Air.
 
 ---

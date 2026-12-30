@@ -1,7 +1,7 @@
 # Pick up here (2026-12-30)
 
-**State:** 0.8.2 is on the watch. Voice notes reach the Air as clean audio, are evened out there and posted to Discord as 64k Opus (about 2 MB for 5 minutes). Todos, ideas and reminders also land in the bedroq Mac app.
+**State:** 0.9.0 is built and checked in the emulator, not installed. The watch still has 0.8.2. The bridge on the Air is already updated and works with both.
 
-**Next:** speak a real voice note and a real todo on the watch, and check both arrive.
+**Next:** when the phone is reachable: `adb connect 100.66.17.124:5555`, then `./build.sh install`. Then on the watch: one reminder with a time, one note, one question with a follow-up, tick a task.
 
-**Traps:** raise `version` before installing or the phone keeps the old build. The name is also used by the Mac app; this repo is the watch. Changes to `watch-bridge.py` are made on the Air and are not in this repo.
+**Traps:** raise `version` before installing again or the phone keeps the old build. Only Time 2 and Round 2 are built now (memory, see `AGENTS.md`). A build with the real secrets in the emulator writes to the real task list. `watch-bridge.py` is edited in the homelab repo (`air/`), then copied to the Air.
