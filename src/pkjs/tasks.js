@@ -65,6 +65,7 @@ function pad(n) { return (n < 10 ? '0' : '') + n; }
 function create(env) {
   var shown = { token: 0, view: '', items: [] };
   var asked = 0;
+  var choosing = null; // { op, date, time, requestId, words }: what "Which one?" is for
 
   function when(item, view) {
     var now = env.now();
@@ -80,17 +81,23 @@ function create(env) {
   }
 
   // First line: token, title, how many more there are. Then one task a line: flags, words, when.
+  // The token stays the same while the watch is showing these very rows, so a tick made while the
+  // fresh copy was on its way still counts. { text, same }
   function pack(res, title) {
-    shown = { token: (shown.token % 30000) + 1, view: res.view, items: (res.items || []).slice(0, SHOWN) };
-    var used = 0, lines = [];
-    shown.items.forEach(function (it, i) {
+    var items = (res.items || []).slice(0, SHOWN), used = 0, lines = [];
+    items.every(function (it) {
       var line = (it.late_since ? 'L' : it.kind !== 'task' ? 'N' : '-') + '\t' + capture.cut(it.title, 72).replace(/\t/g, ' ') + '\t' + capture.cut(when(it, res.view), 24);
       used += line.length + 1;
-      if (used < 1150) lines.push(line);
-      else if (shown.items.length > i) shown.items = shown.items.slice(0, i);
+      if (used >= 1150) return false;
+      lines.push(line);
+      return true;
     });
-    var more = Math.max(0, (res.total || lines.length) - lines.length);
-    return [shown.token + '\t' + title + '\t' + more].concat(lines).join('\n');
+    var rows = [title + '\t' + Math.max(0, (res.total || lines.length) - lines.length)].concat(lines).join('\n');
+    items = items.slice(0, lines.length);
+    var ids = items.map(function (it) { return it.id; }).join(' ');
+    var same = rows === shown.rows && ids === shown.ids;
+    shown = { token: same ? shown.token : (shown.token % 30000) + 1, view: res.view, items: items, rows: rows, ids: ids };
+    return { text: shown.token + '\t' + rows, same: same };
   }
 
   function stats(res) {
@@ -104,13 +111,12 @@ function create(env) {
     var mine = ++asked;
     var cached = view === 'today' ? env.load(CACHE, null) : null;
     var day = env.now().toDateString();
-    var sent = '';
+    var sent = false;
     function push(res) {
       var body = pack(res, TITLES[view]);
-      var rows = body.slice(body.indexOf('\t'));
-      if (rows === sent) return;
-      sent = rows;
-      var msg = { TASKS: body };
+      if (sent && body.same) return;
+      sent = true;
+      var msg = { TASKS: body.text };
       if (requestId) { msg.REQ_ID = requestId; requestId = 0; }
       env.send(msg);
     }
@@ -154,6 +160,11 @@ function create(env) {
   function act(text) {
     var p = String(text).split('\t');
     var item = +p[0] === shown.token ? shown.items[+p[1]] : null;
+    if (p[2] === 'pick') {
+      if (item && choosing) finish(choosing.a, { id: item.id, op: choosing.body.op, date: choosing.body.date, time: choosing.body.time }, choosing.requestId, item.title);
+      choosing = null;
+      return;
+    }
     if (!item) { list(shown.view || 'today'); return; }
     change({ id: item.id, op: p[2] }, function (status, res) {
       if (status === 200 && res && res.ok) { warm(); return; }
@@ -168,20 +179,25 @@ function create(env) {
       body.date = a.when.day.getFullYear() + '-' + pad(a.when.day.getMonth() + 1) + '-' + pad(a.when.day.getDate());
       if (a.when.time) body.time = pad(a.when.time.h) + ':' + pad(a.when.time.m);
     }
+    finish(a, body, requestId, a.name, otherwise);
+  }
+
+  function finish(a, body, requestId, name, otherwise) {
     change(body, function (status, res) {
       if (status === 200 && res && res.ok) {
         var words = a.op === 'when' ? capture.whenWords(a.when, env.now(), env.clock) : '';
-        env.send({ REQ_ID: requestId, CARD: capture.card(1, a.op === 'done' ? 'done' : 'reminder', a.op === 'done' ? 'Done!' : 'Moved',
+        env.send({ REQ_ID: requestId, CARD: capture.card(1, a.op === 'done' ? 'done' : 'moved', a.op === 'done' ? 'Done!' : 'Moved',
           res.item.title, words, a.op === 'done' ? 'Ticked off your list' : '') });
         warm();
         return;
       }
       if (status === 200 && res && res.error === 'which') {
-        env.send({ REQ_ID: requestId, TASKS: pack({ view: 'which', items: res.items, total: res.items.length }, 'Which one?') });
+        choosing = { a: a, body: body, requestId: requestId };
+        env.send({ REQ_ID: requestId, TASKS: pack({ view: 'which', items: res.items, total: res.items.length }, 'Which one?').text });
         return;
       }
-      if (status === 200 && res && res.error === 'none') { otherwise(); return; }
-      env.send({ REQ_ID: requestId, CARD: capture.card(0, 'done', 'Didn\'t save', a.name, '', status ? 'The list said no' : 'No connection') });
+      if (status === 200 && res && res.error === 'none' && otherwise) { otherwise(); return; }
+      env.send({ REQ_ID: requestId, CARD: capture.card(0, 'done', 'Didn\'t save', name, '', status ? 'The list said no' : 'No connection') });
     });
   }
 

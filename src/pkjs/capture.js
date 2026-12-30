@@ -9,6 +9,7 @@ var times = require('./when');
 
 var OUTBOX = 'bedroq.outbox';   // captures not known to have arrived: [{ body, at }]
 var RINGS = 'bedroq.rings';     // reminders buzzing on the watch: [{ id, when, label }]
+var UNDOS = 'bedroq.undos';     // captures taken back that the bridge hasn't heard about: [id]
 var OUTBOX_MAX = 200;
 var LABEL_BYTES = 63;           // what the watch keeps of a reminder's words
 
@@ -179,6 +180,7 @@ function create(env) {
   // Sends what's waiting, oldest first. done(count) once nothing more can go.
   function flush(done) {
     var sent = 0;
+    env.load(UNDOS, []).forEach(function (id) { unsave(id); });
     function next() {
       var q = outbox().filter(function (e) { return !going[e.body.id]; });
       if (!q.length) { if (done) done(sent); return; }
@@ -241,7 +243,10 @@ function create(env) {
     show(requestId, card(2, c.kind, HEAD[c.kind], c.title, when, place), lines);
     if (c.kind === 'note' && onNote) onNote(c.title);
     post(body, function (res, refused) {
-      if (requests[requestId] && requests[requestId].undone) return;
+      if (requests[requestId] && requests[requestId].undone) {
+        if (res) unsave(id); // it landed after it was taken back
+        return;
+      }
       if (res) {
         var got = (res.items || [])[0];
         // A list said that doesn't exist: it's in the inbox instead.
@@ -250,7 +255,7 @@ function create(env) {
       } else if (refused) {
         show(requestId, card(0, c.kind, 'Not saved', c.title, when, refused));
       } else {
-        show(requestId, card(3, c.kind, 'Kept on your phone', c.title, when, 'Sends when back online'));
+        show(requestId, card(3, c.kind, 'Kept on your phone', c.title, when, 'Sends when online'));
         later();
       }
     });
@@ -265,7 +270,7 @@ function create(env) {
     progress('Sorting that out...');
     post(body, function (res, refused) {
       if (!res) {
-        show(requestId, card(refused ? 0 : 3, 'task', refused ? 'Not saved' : 'Kept on your phone', c.text, '', refused || 'Sends when back online'));
+        show(requestId, card(refused ? 0 : 3, 'task', refused ? 'Not saved' : 'Kept on your phone', c.text, '', refused || 'Sends when online'));
         if (!refused) later();
         return;
       }
@@ -295,11 +300,17 @@ function create(env) {
     var prefix = 'w-' + r.id + '-';
     var gone = dropRings(function (x) { return x.id.indexOf(prefix) === 0; });
     if (gone.length) env.send({ RINGS: gone.map(function (x) { return ringLine('-', x); }).join('\n') });
-    var waiting = outbox().some(function (e) { return e.body.id === r.id; });
     release(r.id);
-    env.request('POST', '/undo', { id: r.id }, function (status, res) {
-      // Never having arrived is as good as taken back.
-      done(status === 200 && !!res && (res.ok || waiting));
+    unsave(r.id, done);
+  }
+
+  // Tells the bridge to forget a capture. Kept until it has heard: one that seemed not to arrive may
+  // have, and one still on its way may land after this.
+  function unsave(id, done) {
+    env.save(UNDOS, env.load(UNDOS, []).filter(function (x) { return x !== id; }).concat([id]).slice(-40));
+    env.request('POST', '/undo', { id: id }, function (status, res) {
+      if (status >= 200 && status < 500 && status !== 401) env.save(UNDOS, env.load(UNDOS, []).filter(function (x) { return x !== id; }));
+      if (done) done(status !== 200 || !res || !!res.ok || !!going[id]);
     }, 9000);
   }
 
@@ -339,8 +350,9 @@ function create(env) {
   function ringId(label, when) {
     var all = rings(), byLabel = null;
     for (var i = all.length - 1; i >= 0; i--) {
+      // With every long-label slot taken the watch keeps only the start of the words.
+      if (all[i].when === when && label && all[i].label.indexOf(label) === 0) return all[i].id;
       if (all[i].label !== label) continue;
-      if (all[i].when === when) return all[i].id;
       byLabel = byLabel || all[i].id;
     }
     return byLabel;

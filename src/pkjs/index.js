@@ -1216,7 +1216,7 @@ Pebble.addEventListener('appmessage', function (e) {
   if (payload.UNDO !== undefined) {
     var undoId = payload.UNDO | 0;
     capture.undo(undoId, function (ok) {
-      send({ REQ_ID: undoId, CARD: captureMod.card(ok ? 1 : 0, 'undone', ok ? 'Taken back' : 'Couldn\'t undo', '', '', ok ? '' : 'It\'s still in your inbox') });
+      send({ REQ_ID: undoId, CARD: captureMod.card(ok ? 1 : 0, 'undone', ok ? 'Taken back' : 'Couldn\'t undo', '', '', ok ? 'Not on your list any more' : 'It\'s still on your list') });
       tasks.warm();
     });
     return;
