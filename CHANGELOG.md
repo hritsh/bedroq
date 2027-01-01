@@ -2,6 +2,14 @@
 
 Newest first, 150 lines at most; older entries move to `docs/archive/`.
 
+## 2027-01-01 · The Space on your wrist (0.10.0)
+The Tasks screen follows bedroq's Space: same tasks, same colours, steps tucked under their task.
+- **Lists:** The Space and Due soon join Today, Inbox, Tomorrow, This week and Late. Hold Select to switch. It opens on the last one used.
+- **Colours:** the box says how close a task is, as on the Mac: red is late, orange within hours, yellow today, green tomorrow, blue this week.
+- **Steps:** shown under their task, and ticked off on their own.
+- **Put on the Space / Take off the Space:** in the same menu, or by voice: "put the essay on my space", "what's due soon".
+- **Checked:** 244 tests, and the Time 2 and Round 2 emulators against a sandboxed list. Voice for the new lists is tested in code only. Not on the watch yet.
+
 ## 2026-12-31 · Easier to read (0.9.1)
 The main screen is white on deep red instead of black on bright red. Replies, Chats and empty lists follow.
 - **Checked:** the main screen in the Time 2 and Round 2 emulators.

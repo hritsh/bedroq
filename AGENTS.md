@@ -35,7 +35,7 @@ Never commit `src/plugin/index.js`, `src/pkjs/secrets.js`, or any token/webhook 
 - **Watch C code (`src/c/`):**
   - `home.c`: Clock, what's ahead, the mascot (`sprite.c`); while working, the heard words in a bubble and the live step along the bottom. Single shared `DictationSession` (also borrowed by `chat.c` via `home_dictate_for_chat()` — **never create a second `DictationSession`**, or both fire on follow-ups!).
   - `card.c`: The confirmation: every "saved", "set", "couldn't" goes through it. `CARD` is six lines (state 0 failed, 1 saved, 2 saving, 3 kept on the phone; kind; headline; title; when; where). Down undoes.
-  - `tasks.c`: The Mac's task list. Rows are named to the phone by token + row number, so a tick on an old list can't hit the wrong task.
+  - `tasks.c`: The Mac's task list, the Space included. A row's first field is its colour letter, then `s` for a step and `p` for on the Space (written in `tasks.js`). Rows are named to the phone by token + row number, so a tick on an old list can't hit the wrong task.
   - `anim.c`: One-line animations.
   - `chat.c`: Red header with mascot head over white chat-bubble page. Select dictates follow-ups; `CHAT: 4` updates the greyed tool-progress line under the typing dots; `CHAT: 3` loads thread history.
   - `threads.c`: Down-menu **Chats** screen listing recent `#watch` Discord threads.

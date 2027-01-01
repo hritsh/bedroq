@@ -149,3 +149,26 @@ test('"Which one?" moves the one picked, not ticks it off', () => {
   assert.equal(w.cards()[0][2], 'Moved');
   assert.equal(w.sent[1].REQ_ID, 9);
 });
+
+test('the Space and what is due soon, by voice', () => {
+  assert.deepEqual(tasks.ask('show my space', NOW), { op: 'list', view: 'space' });
+  assert.deepEqual(tasks.ask("what's on the space?", NOW), { op: 'list', view: 'space' });
+  assert.deepEqual(tasks.ask("what's due soon", NOW), { op: 'list', view: 'soon' });
+  assert.deepEqual(tasks.ask('put the essay on my space', NOW), { op: 'space', name: 'the essay' });
+  assert.deepEqual(tasks.ask('take the dentist off the space', NOW), { op: 'unspace', name: 'the dentist' });
+  assert.equal(tasks.ask('how big is space', NOW), null);
+});
+
+test('a row says how close it is, whether it is a step, and whether it is on the Space', () => {
+  const w = world(null);
+  const t = tasks.create(w.env);
+  t.list('space', 0);
+  w.asked[0].done(200, { ok: true, view: 'space', total: 3, counts: { today: 1, late: 0, inbox: 0 }, items: [
+    { id: 'a', title: 'Essay', kind: 'task', heat: 'soon', space: true },
+    { id: 'b', title: 'Outline', kind: 'task', heat: 'none', sub: true },
+    { id: 'c', title: 'Milk', kind: 'task', heat: 'late', late_since: '2026-12-20', space: true }] });
+  assert.deepEqual(w.sent[0].TASKS.split('\n').slice(1).map((l) => l.split('\t')[0]), ['Hp', '-s', 'Lp']);
+  const token = w.sent[0].TASKS.split('\t')[0];
+  t.act(token + '\t2\tunspace');
+  assert.deepEqual(w.asked[1].body, { id: 'c', op: 'unspace' });
+});

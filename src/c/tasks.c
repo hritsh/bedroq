@@ -5,11 +5,14 @@
 
 #define TASKS_MAX 16
 #define TICK_MS 350
+#define PERSIST_KEY_VIEW 170
 
 typedef struct {
   char *title;       // on the heap: titles are most of the memory
   char when[26];
-  char flag;         // 'L' late, 'N' a note or idea, '-' a task
+  char flag;         // how close it is, as on the Space: L late, H in hours, T today, M tomorrow, W week; N a note, - a task
+  bool sub;          // snapped into the one above
+  bool placed;       // on the Space
   bool done;
 } Task;
 
@@ -23,13 +26,16 @@ static int s_count;
 static int s_more;
 static int s_token;
 static char s_view[14] = "Today";
+static bool s_last_read;
+static int s_last;   // the list that was open last, in VIEWS
 static char s_note[64];
 static bool s_loading;
 static int s_ticking = -1;   // the row whose tick is being drawn
 static int s_tick;
 
 static const struct { const char *key; const char *name; } VIEWS[] = {
-  { "today", "Today" }, { "inbox", "Inbox" }, { "tomorrow", "Tomorrow" }, { "week", "This week" }, { "late", "Late" },
+  { "today", "Today" }, { "space", "The Space" }, { "soon", "Due soon" }, { "inbox", "Inbox" }, { "tomorrow", "Tomorrow" },
+  { "week", "This week" }, { "late", "Late" },
 };
 
 static void prv_clear(void) {
@@ -41,16 +47,35 @@ static void prv_clear(void) {
 
 #define BOX (PBL_DISPLAY_WIDTH >= 200 ? 18 : 14)
 #define LEFT PBL_IF_ROUND_ELSE(24, 7)
+#define SUB_IN 16   // how far in a step sits under its task
 
-static int prv_text_x(void) { return LEFT + BOX + 8; }
+static int prv_text_x(int row) { return LEFT + BOX + 8 + (s_tasks[row].sub ? SUB_IN : 0); }
 
-static GFont prv_font(void) {
-  return fonts_get_system_font(PBL_DISPLAY_WIDTH >= 200 ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD);
+static bool prv_big(int row) { return PBL_DISPLAY_WIDTH >= 200 && !s_tasks[row].sub; }
+
+static int prv_line(int row) { return prv_big(row) ? 24 : 18; }
+
+static GFont prv_font(int row) {
+  return fonts_get_system_font(prv_big(row) ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD);
+}
+
+// The colours the cards have on the Mac.
+static GColor prv_heat(char flag) {
+#if defined(PBL_COLOR)
+  switch (flag) {
+    case 'L': return GColorRed;
+    case 'H': return GColorOrange;
+    case 'T': return GColorYellow;
+    case 'M': return GColorIslamicGreen;
+    case 'W': return GColorBlueMoon;
+  }
+#endif
+  return GColorClear;
 }
 
 static int prv_title_h(int row, int width) {
-  int line = PBL_DISPLAY_WIDTH >= 200 ? 24 : 18;
-  GSize size = graphics_text_layout_get_content_size(s_tasks[row].title, prv_font(), GRect(0, 0, width, line * 2 + 6),
+  int line = prv_line(row);
+  GSize size = graphics_text_layout_get_content_size(s_tasks[row].title, prv_font(row), GRect(0, 0, width, line * 2 + 6),
                                                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
   return size.h;
 }
@@ -61,7 +86,7 @@ static uint16_t prv_rows(MenuLayer *menu, uint16_t section, void *ctx) {
 
 static int16_t prv_row_h(MenuLayer *menu, MenuIndex *index, void *ctx) {
   if (index->row >= s_count) return 28;
-  int width = layer_get_bounds(menu_layer_get_layer(menu)).size.w - prv_text_x() - PBL_IF_ROUND_ELSE(20, 4);
+  int width = layer_get_bounds(menu_layer_get_layer(menu)).size.w - prv_text_x(index->row) - PBL_IF_ROUND_ELSE(20, 4);
   return prv_title_h(index->row, width) + (s_tasks[index->row].when[0] ? 18 : 0) + 11;
 }
 
@@ -77,22 +102,37 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, voi
   Task *task = &s_tasks[index->row];
   bool on = menu_cell_layer_is_highlighted(cell);
   GColor ink = on ? LIST_HIGHLIGHT_FG : LIST_FG;
-  int x = prv_text_x(), w = b.size.w - x - PBL_IF_ROUND_ELSE(20, 4);
+  int x = prv_text_x(index->row), w = b.size.w - x - PBL_IF_ROUND_ELSE(20, 4);
   int th = prv_title_h(index->row, w);
   graphics_context_set_stroke_color(ctx, ink);
   graphics_context_set_fill_color(ctx, ink);
 
   // The box, and the tick going into it.
-  GRect box = GRect(LEFT, PBL_DISPLAY_WIDTH >= 200 ? 9 : 7, BOX, BOX);
+  GRect box = GRect(x - BOX - 8, prv_big(index->row) ? 9 : 5, BOX, BOX);
+  GColor heat = prv_heat(task->flag);
+  if (task->sub) {
+    // Hangs from the task above it.
+    graphics_context_set_stroke_width(ctx, 2);
+    int from = LEFT + BOX / 2;
+    graphics_draw_line(ctx, GPoint(from, 0), GPoint(from, box.origin.y + BOX / 2));
+    graphics_draw_line(ctx, GPoint(from, box.origin.y + BOX / 2), GPoint(box.origin.x - 3, box.origin.y + BOX / 2));
+  }
   int drawn = !task->done ? 0 : index->row == s_ticking ? s_tick : 1000;
   if (task->flag == 'N') {
     graphics_fill_circle(ctx, GPoint(box.origin.x + BOX / 2, box.origin.y + BOX / 2), 3);
   } else {
+    if (!gcolor_equal(heat, GColorClear)) {
+      graphics_context_set_fill_color(ctx, heat);
+      graphics_fill_rect(ctx, box, 3, GCornersAll);
+    }
     graphics_context_set_stroke_width(ctx, 2);
     graphics_draw_round_rect(ctx, box, 3);
   }
   if (drawn) {
     graphics_context_set_stroke_width(ctx, 3);
+#if defined(PBL_COLOR)
+    if (!gcolor_equal(heat, GColorClear)) graphics_context_set_stroke_color(ctx, gcolor_legible_over(heat));
+#endif
     GPoint p1 = GPoint(box.origin.x + 3, box.origin.y + BOX / 2), p2 = GPoint(box.origin.x + BOX * 4 / 10, box.origin.y + BOX - 4);
     GPoint p3 = GPoint(box.origin.x + BOX + 2, box.origin.y - 1);
     int first = drawn > 300 ? 1000 : drawn * 1000 / 300, second = drawn < 300 ? 0 : (drawn - 300) * 1000 / 700;
@@ -100,13 +140,14 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, voi
     if (second) graphics_draw_line(ctx, p2, GPoint(p2.x + (p3.x - p2.x) * second / 1000, p2.y + (p3.y - p2.y) * second / 1000));
   }
   graphics_context_set_stroke_width(ctx, 1);
+  graphics_context_set_stroke_color(ctx, ink);
 
   graphics_context_set_text_color(ctx, task->done && !on ? PBL_IF_COLOR_ELSE(GColorLightGray, LIST_FG) : ink);
-  graphics_draw_text(ctx, task->title, prv_font(), GRect(x, -1, w, th + 4), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  graphics_draw_text(ctx, task->title, prv_font(index->row), GRect(x, -1, w, th + 4), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   if (drawn) {
     // Struck through, line by line, as far as the tick has got.
-    int line = PBL_DISPLAY_WIDTH >= 200 ? 24 : 18;
-    GSize whole = graphics_text_layout_get_content_size(task->title, prv_font(), GRect(0, 0, w, line * 2 + 6),
+    int line = prv_line(index->row);
+    GSize whole = graphics_text_layout_get_content_size(task->title, prv_font(index->row), GRect(0, 0, w, line * 2 + 6),
                                                         GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
     graphics_context_set_stroke_width(ctx, 2);
     for (int y = line * 6 / 10 + 2; y < th; y += line) {
@@ -133,7 +174,8 @@ static void prv_show_state(void) {
   layer_set_hidden(text_layer_get_layer(s_empty), !empty);
   sprite_layer_set(s_sprite, s_loading ? SpriteThinkA : s_note[0] ? SpriteSad : SpriteCheer);
   text_layer_set_text(s_empty, s_loading ? "Getting your list..." : s_note[0] ? s_note
-                      : strcmp(s_view, "Inbox") == 0 ? "Inbox is empty!" : "Nothing left. Nice!");
+                      : strcmp(s_view, "Inbox") == 0 ? "Inbox is empty!" 
+                      : strcmp(s_view, "The Space") == 0 ? "Nothing on the Space." : "Nothing left. Nice!");
   text_layer_set_text(s_name, s_view);
   // Her black hair would vanish on the black page, so she stands on the theme's colour.
   window_set_background_color(s_window, empty ? theme_bg() : LIST_BG);
@@ -182,6 +224,7 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
 }
 
 static int s_held;
+static bool s_to_top;  // another list was chosen: start at its first row
 
 static void prv_pick_tomorrow(ActionMenu *menu, const ActionMenuItem *item, void *ctx) {
   if (s_held >= s_count) return;
@@ -192,9 +235,21 @@ static void prv_pick_tomorrow(ActionMenu *menu, const ActionMenuItem *item, void
   snprintf(s_tasks[s_held].when, sizeof(s_tasks[0].when), "%s", strcmp(s_view, "Tomorrow") == 0 ? "Moved to today" : "Moved to tomorrow");
 }
 
+static void prv_pick_space(ActionMenu *menu, const ActionMenuItem *item, void *ctx) {
+  if (s_held >= s_count) return;
+  Task *task = &s_tasks[s_held];
+  prv_op(s_held, task->placed ? "unspace" : "space");
+  vibes_short_pulse();
+  task->placed = !task->placed;
+  snprintf(task->when, sizeof(task->when), "%s", task->placed ? "On the Space" : "Off the Space");
+}
+
 static void prv_pick_view(ActionMenu *menu, const ActionMenuItem *item, void *ctx) {
   int i = (int)(intptr_t)action_menu_item_get_action_data(item);
   snprintf(s_view, sizeof(s_view), "%s", VIEWS[i].name);
+  s_last = i;
+  persist_write_int(PERSIST_KEY_VIEW, i);
+  s_to_top = true;
   prv_clear();
   prv_ask(VIEWS[i].key);
 }
@@ -206,9 +261,13 @@ static void prv_menu_closed(ActionMenu *menu, const ActionMenuItem *performed, v
 
 static void prv_options(int row) {
   s_held = row;
-  ActionMenuLevel *root = action_menu_level_create(1 + ARRAY_LENGTH(VIEWS));
+  ActionMenuLevel *root = action_menu_level_create(2 + ARRAY_LENGTH(VIEWS));
   if (row < s_count) {
     action_menu_level_add_action(root, strcmp(s_view, "Tomorrow") == 0 ? "Do it today" : "Do it tomorrow", prv_pick_tomorrow, NULL);
+    // A step goes where its task goes.
+    if (!s_tasks[row].sub) {
+      action_menu_level_add_action(root, s_tasks[row].placed ? "Take off the Space" : "Put on the Space", prv_pick_space, NULL);
+    }
   }
   for (int i = 0; i < (int)ARRAY_LENGTH(VIEWS); i++) {
     if (strcmp(VIEWS[i].name, s_view) != 0) action_menu_level_add_action(root, VIEWS[i].name, prv_pick_view, (void *)(intptr_t)i);
@@ -303,14 +362,20 @@ static void prv_push(void) {
 }
 
 void tasks_window_push(void) {
-  snprintf(s_view, sizeof(s_view), "Today");
+  if (!s_last_read) {
+    s_last_read = true;
+    s_last = persist_exists(PERSIST_KEY_VIEW) ? persist_read_int(PERSIST_KEY_VIEW) : 0;
+    if (s_last < 0 || s_last >= (int)ARRAY_LENGTH(VIEWS)) s_last = 0;
+  }
+  snprintf(s_view, sizeof(s_view), "%s", VIEWS[s_last].name);
   s_loading = true;
   s_note[0] = '\0';
   prv_push();
-  prv_ask("today");
+  prv_ask(VIEWS[s_last].key);
 }
 
-// From the phone: "token<tab>name<tab>more", then "flag<tab>words<tab>when" lines; or "!" and a problem.
+// From the phone: "token<tab>name<tab>more", then "flags<tab>words<tab>when" lines (the first flag
+// is how close it is, then s for a step of the one above and p for on the Space); or "!" and a problem.
 // `open` when it answers something said: the screen comes up with it.
 void tasks_set(const char *text, bool open) {
   if (!s_window && !open) return;
@@ -334,10 +399,16 @@ void tasks_set(const char *text, bool open) {
     while (*p == '\n' && s_count < TASKS_MAX) {
       p++;
       char flag = *p;
-      if (!flag || p[1] != '\t') break;
-      p += 2;
       size_t len = strcspn(p, "\t\n");
+      if (!len || p[len] != '\t') break;
       Task *task = &s_tasks[s_count];
+      task->sub = task->placed = false;
+      for (size_t i = 1; i < len; i++) {
+        if (p[i] == 's') task->sub = true;
+        if (p[i] == 'p') task->placed = true;
+      }
+      p += len + 1;
+      len = strcspn(p, "\t\n");
       task->title = malloc(len + 1);
       if (!task->title) break;
       memcpy(task->title, p, len);
@@ -359,5 +430,11 @@ void tasks_set(const char *text, bool open) {
   }
   prv_push();
   prv_show_state();
+  if (s_menu && s_count) {
+    // A shorter list than the last one would leave the highlight past its end.
+    MenuIndex at = menu_layer_get_selected_index(s_menu);
+    if (s_to_top || at.row >= s_count) menu_layer_set_selected_index(s_menu, MenuIndex(0, 0), MenuRowAlignTop, false);
+    s_to_top = false;
+  }
   prv_set_clicks();
 }

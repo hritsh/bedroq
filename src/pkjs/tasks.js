@@ -7,7 +7,8 @@ var times = require('./when');
 
 var CACHE = 'bedroq.tasks'; // the last Today list, so the screen opens at once
 var SHOWN = 16;
-var TITLES = { today: 'Today', tomorrow: 'Tomorrow', week: 'This week', late: 'Late', inbox: 'Inbox', all: 'All tasks', ideas: 'Ideas' };
+var TITLES = { today: 'Today', tomorrow: 'Tomorrow', week: 'This week', late: 'Late', inbox: 'Inbox', all: 'All tasks', ideas: 'Ideas', space: 'The Space', soon: 'Due soon' };
+var HEAT = { late: 'L', soon: 'H', today: 'T', tomorrow: 'M', week: 'W' }; // the watch draws them in the Mac's colours
 
 var LEAD = new RegExp('^(?:(?:ok|okay|hey|hi|' + brand.wake + '|please|can you|could you|will you|so|and)[,.\\s]+)*(?:(?:show|tell|give|read)\\s+me\\s+)?', 'i');
 var THINGS = '(?:tasks?|to[\\s-]?dos?(?:\\s+lists?)?|task\\s+list|list|reminders\\s+list|plate|inbox|bedroq|bedrock)';
@@ -20,6 +21,10 @@ var LOOKS = [
   new RegExp('^(?:what(?:\'s|s| is)|anything|is anything|show me what(?:\'s|s| is))\\s+()due' + DAY + '$', 'i')
 ];
 var LATE = /^(?:what(?:'s|s| is| am i| tasks are)?|anything|is anything|show|list|my)\s*(?:my\s+|me\s+)?(?:late|overdue|running late|behind)(?:\s+(?:on|tasks?|to[\s-]?dos?))?$/i;
+var SPACE = /^(?:(?:show|open|see|check|view|get|list|what(?:'s|s| is))\s+(?:me\s+)?(?:on\s+)?)?(?:my\s+|the\s+)?space$/i;
+var SOON = /^(?:(?:show|list|see|check|what(?:'s|s| is))\s+(?:me\s+)?)?(?:due|coming up)(?:\s+soon)?$/i;
+var PUT = /^(?:put|place|add|pin|stick|throw)\s+(.+?)\s+(?:on|onto|in|into|to)\s+(?:my\s+|the\s+)?space$/i;
+var TAKE = /^(?:take|remove|clear|get|pull)\s+(.+?)\s+(?:off|from|out of)\s+(?:of\s+)?(?:my\s+|the\s+)?space$/i;
 var DONE = [
   /^(?:mark|check|tick|cross|set)\s+(?:off\s+)?(.+?)\s+(?:as\s+)?(?:done|complete|completed|finished|off)$/i,
   /^(?:check|tick|cross)\s+off\s+(.+)$/i,
@@ -45,6 +50,10 @@ function ask(text, now) {
   var t = clean(text).replace(LEAD, '');
   var m, i;
   if (LATE.test(t)) return { op: 'list', view: 'late' };
+  if (SPACE.test(t)) return { op: 'list', view: 'space' };
+  if (SOON.test(t)) return { op: 'list', view: 'soon' };
+  if ((m = PUT.exec(t))) return { op: 'space', name: m[1] };
+  if ((m = TAKE.exec(t))) return { op: 'unspace', name: m[1] };
   for (i = 0; i < LOOKS.length; i++) {
     if ((m = LOOKS[i].exec(t))) return { op: 'list', view: viewOf(m[1], m[2]) };
   }
@@ -86,7 +95,8 @@ function create(env) {
   function pack(res, title) {
     var items = (res.items || []).slice(0, SHOWN), used = 0, lines = [];
     items.every(function (it) {
-      var line = (it.late_since ? 'L' : it.kind !== 'task' ? 'N' : '-') + '\t' + capture.cut(it.title, 72).replace(/\t/g, ' ') + '\t' + capture.cut(when(it, res.view), 24);
+      var flag = it.kind !== 'task' ? 'N' : HEAT[it.heat] || (it.late_since ? 'L' : '-');
+      var line = flag + (it.sub ? 's' : '') + (it.space ? 'p' : '') + '\t' + capture.cut(it.title, 72).replace(/\t/g, ' ') + '\t' + capture.cut(when(it, res.view), 24);
       used += line.length + 1;
       if (used >= 1150) return false;
       lines.push(line);
@@ -106,10 +116,13 @@ function create(env) {
   }
 
   // Sends a list to the watch: the kept one at once, then the fresh one if it differs.
+  function kept(view) { return view === 'today' ? CACHE : view === 'space' ? CACHE + '.space' : ''; }
+  function forget() { env.save(CACHE, null); env.save(CACHE + '.space', null); }
+
   function list(view, requestId) {
     view = TITLES[view] ? view : 'today';
     var mine = ++asked;
-    var cached = view === 'today' ? env.load(CACHE, null) : null;
+    var cached = kept(view) ? env.load(kept(view), null) : null;
     var day = env.now().toDateString();
     var sent = false;
     function push(res) {
@@ -123,7 +136,7 @@ function create(env) {
     if (cached && cached.day === day && cached.res) push(cached.res);
     env.request('GET', '/tasks?view=' + view, null, function (status, res) {
       if (status === 200 && res && res.ok) {
-        if (view === 'today') env.save(CACHE, { day: day, res: res });
+        if (kept(view)) env.save(kept(view), { day: day, res: res });
         if (mine === asked) push(res);
         stats(res);
         return;
@@ -150,7 +163,7 @@ function create(env) {
       if (status === 200 && res && res.ok && res.item) {
         if (body.op === 'done') env.changed([], [res.item.id]);
         else env.changed([res.item], []);
-        env.save(CACHE, null);
+        forget();
       }
       done(status, res);
     }, 9000);
@@ -186,8 +199,9 @@ function create(env) {
     change(body, function (status, res) {
       if (status === 200 && res && res.ok) {
         var words = a.op === 'when' ? capture.whenWords(a.when, env.now(), env.clock) : '';
-        env.send({ REQ_ID: requestId, CARD: capture.card(1, a.op === 'done' ? 'done' : 'moved', a.op === 'done' ? 'Done!' : 'Moved',
-          res.item.title, words, a.op === 'done' ? 'Ticked off your list' : '') });
+        var said = { done: ['done', 'Done!', 'Ticked off your list'], when: ['moved', 'Moved', ''],
+          space: ['moved', 'On the Space', ''], unspace: ['moved', 'Off the Space', ''] }[a.op];
+        env.send({ REQ_ID: requestId, CARD: capture.card(1, said[0], said[1], res.item.title, words, said[2]) });
         warm();
         return;
       }
