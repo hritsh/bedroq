@@ -8,7 +8,7 @@ The Tasks screen follows bedroq's Space: same tasks, same colours, steps tucked 
 - **Colours:** the box says how close a task is, as on the Mac: red is late, orange within hours, yellow today, green tomorrow, blue this week.
 - **Steps:** shown under their task, and ticked off on their own.
 - **Put on the Space / Take off the Space:** in the same menu, or by voice: "put the essay on my space", "what's due soon".
-- **Checked:** 244 tests, and the Time 2 and Round 2 emulators against a sandboxed list. Voice for the new lists is tested in code only. Not on the watch yet.
+- **Checked:** 244 tests, and the Time 2 and Round 2 emulators against a sandboxed list. Voice for the new lists is tested in code only. Installed on the watch, where it starts without errors; the new lists are not yet tried there.
 
 ## 2026-12-31 · Easier to read (0.9.1)
 The main screen is white on deep red instead of black on bright red. Replies, Chats and empty lists follow.
